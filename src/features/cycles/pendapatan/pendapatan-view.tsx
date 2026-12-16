@@ -26,13 +26,17 @@ import {
   mapArAgingToSnapshot,
   mapCustomer,
   mapInvoice,
+  mapProduct,
   mapSalesOrder,
+  mapWarehouse,
   minorToRupiah,
   pendapatanApi,
   rupiahToMinor,
   type BackendCashReceipt,
   type MappedInvoice,
   type MappedSalesOrder,
+  type RevenueProductOption,
+  type RevenueWarehouseOption,
 } from "./pendapatan-api";
 import { AgingBars, OrderStageBarChart, TrendLineChart } from "./trend-chart";
 import {
@@ -68,6 +72,8 @@ export function PendapatanView({
 
   // Backend data state
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [products, setProducts] = useState<RevenueProductOption[]>([]);
+  const [warehouses, setWarehouses] = useState<RevenueWarehouseOption[]>([]);
   const [orders, setOrders] = useState<MappedSalesOrder[]>([]);
   const [invoices, setInvoices] = useState<MappedInvoice[]>([]);
   const [cashReceipts, setCashReceipts] = useState<BackendCashReceipt[]>([]);
@@ -100,15 +106,26 @@ export function PendapatanView({
   const loadRevenueData = useCallback(async (asOfDate: string) => {
     setLoading(true);
     setLoadError(null);
-    const [custRes, soRes, invRes, crRes, agingRes] = await Promise.allSettled([
-      pendapatanApi.customers(),
-      pendapatanApi.salesOrders(),
-      pendapatanApi.invoices(),
-      pendapatanApi.cashReceipts(),
-      pendapatanApi.arAging(asOfDate),
-    ]);
+    const [prodRes, whRes, custRes, soRes, invRes, crRes, agingRes] =
+      await Promise.allSettled([
+        pendapatanApi.products(),
+        pendapatanApi.warehouses(),
+        pendapatanApi.customers(),
+        pendapatanApi.salesOrders(),
+        pendapatanApi.invoices(),
+        pendapatanApi.cashReceipts(),
+        pendapatanApi.arAging(asOfDate),
+      ]);
 
     const errors: string[] = [];
+
+    if (prodRes.status === "fulfilled") {
+      setProducts(prodRes.value.items.map(mapProduct));
+    }
+
+    if (whRes.status === "fulfilled") {
+      setWarehouses(whRes.value.items.map(mapWarehouse));
+    }
 
     if (custRes.status === "fulfilled") {
       setCustomers(custRes.value.items.map(mapCustomer));
@@ -269,11 +286,16 @@ export function PendapatanView({
     productId: number;
     quantity: number;
     unitPrice: number;
-    warehouse: string;
+    warehouseId: string;
+    warehouseName: string;
+    paymentMethod: "KREDIT" | "TUNAI";
   }) {
     await pendapatanApi.createSalesOrder({
       customerId: Number(input.customerId),
       orderChannel: "DIRECT",
+      warehouseId: input.warehouseId,
+      warehouseName: input.warehouseName,
+      paymentMethod: input.paymentMethod,
       items: [
         {
           productId: input.productId,
@@ -937,6 +959,8 @@ export function PendapatanView({
         onOpenChange={setCreateOrderOpen}
         user={user}
         customers={customers}
+        products={products}
+        warehouses={warehouses}
         onCreateOrder={handleCreateOrder}
       />
       <CustomersDrawer
