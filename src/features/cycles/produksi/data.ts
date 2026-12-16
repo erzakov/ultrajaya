@@ -8,6 +8,15 @@ export type ProductFilterOption =
   | "PRD-TK300"
   | "PRD-KI250";
 
+export const PRODUCTION_UNITS = [
+  "pcs",
+  "karton",
+  "batang",
+  "kg",
+  "liter",
+] as const;
+export type ProductionUnit = (typeof PRODUCTION_UNITS)[number];
+
 export type PlanningViewOption = "orders" | "mps" | "mrp";
 export type GudangHppViewOption = "gudang" | "hpp";
 
@@ -114,7 +123,7 @@ export interface ProductionOrderRecord {
   scheduleDateLabel: string;
   shiftLabel: string;
   plannedQty: number;
-  unit: "karton";
+  unit: ProductionUnit;
   status: ProductionOrderStatus;
   warehouseName: string;
   fpbbReference?: string;
@@ -134,7 +143,7 @@ export interface MpsScheduleRow {
   productId: Exclude<ProductFilterOption, "ALL">;
   productName: string;
   plannedQty: number;
-  unit: "karton";
+  unit: ProductionUnit;
   orderNumber: string;
   status: ProductionOrderStatus;
 }
@@ -179,7 +188,7 @@ export interface ProductionBatchRecord {
   plannedQty: number;
   actualQty: number;
   rejectQty: number;
-  unit: "karton";
+  unit: ProductionUnit;
   status: BatchStatus;
   nextAction: BatchNextActionType;
   uhtTempCelsius: string;
@@ -280,7 +289,7 @@ export function formatNumberId(value: number): string {
 
 export function formatQuantityWithUnit(
   value: number,
-  unit: "karton" | "L" | "kg" | "pcs",
+  unit: string,
 ): string {
   return `${formatNumberId(value)} ${unit}`;
 }
@@ -859,6 +868,10 @@ export function mapProductionOrderFromApi(
   );
 
   const periode = readString(plan, "periode");
+  const productionUnit =
+    PRODUCTION_UNITS.find(
+      (unit) => unit === readString(plan, "satuan", "unit"),
+    ) ?? product.unit;
 
   const hasDemoFallback =
     Boolean(fallback) &&
@@ -904,7 +917,7 @@ export function mapProductionOrderFromApi(
       fallback?.plannedQty ??
       0,
 
-    unit: "karton",
+    unit: productionUnit,
     status: statusRaw as ProductionOrderStatus,
 
     warehouseName:
@@ -1627,6 +1640,10 @@ export function mapProductionBatchFromApi(
     ["actual_quantity", "actual_qty"],
     fallback?.actualQty ?? 0,
   );
+  const productionUnit =
+    PRODUCTION_UNITS.find(
+      (unit) => unit === readString(linkedPlan, "satuan", "unit"),
+    ) ?? product.unit;
 
   const hppAuditStatus: HppAuditStatus =
     hppStatusRaw === "Terverifikasi Audit"
@@ -1743,7 +1760,7 @@ export function mapProductionBatchFromApi(
       fallback?.rejectQty ??
       0,
 
-    unit: "karton",
+    unit: productionUnit,
     status,
     nextAction,
 
@@ -1822,15 +1839,16 @@ export function mapMrpRequirementFromApi(
 ): MrpRequirementItem {
   const item = nestedRecord(raw);
 
-  const id = readString(item, "id_bahan", "id") ?? "";
-  const code = readString(item, "code") ?? "";
+  const id =
+    readString(item, "material_id", "id_bahan", "id") ?? "";
+  const code = readString(item, "kode_bahan", "code") ?? "";
   const name = readString(item, "nama_bahan", "name") ?? "";
 
   const requiredTotal =
-    readNumber(item, "total_kebutuhan") ?? 0;
+    readNumber(item, "required_total", "total_kebutuhan") ?? 0;
 
   const availableStock =
-    readNumber(item, "stok_tersedia") ?? 0;
+    readNumber(item, "available_stock", "stok_tersedia") ?? 0;
 
   const shortageQty =
     readNumber(item, "kekurangan") ??

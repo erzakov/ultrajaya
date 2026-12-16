@@ -345,6 +345,25 @@
   background: #ffffffd9;
   overflow: hidden;
 }
+.reportCyclePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 20px;
+}
+.reportCyclePanel > .reportTabs {
+  margin-top: 0;
+}
+.reportModeSwitch {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.reportDocumentPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 .reportTabs button {
   position: relative;
   background: transparent;
@@ -848,6 +867,10 @@
   .reportTabs {
     grid-template-columns: repeat(4, minmax(114px, 1fr));
     overflow-x: auto;
+  }
+  .reportCyclePanel {
+    gap: 14px;
+    margin-top: 16px;
   }
   .reportTabs button {
     font-size: 13px;
