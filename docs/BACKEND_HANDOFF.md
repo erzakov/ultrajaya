@@ -51,8 +51,8 @@ Use JSON DTOs, stable IDs and explicit status enums. Lists should support pagina
 
 ## Non-negotiable authorization and invariants
 
-1. Role, cycle membership and exact duty must all pass. Receiving access does not grant QC. Production QC and incoming-goods QC are distinct cycle assignments.
-2. Individual salary and full bank data need explicit salary:read / bank:read duties. Redact unauthorized fields in server responses; frontend masking is insufficient. Aggregate payroll totals are a separate duty.
+1. Role, cycle membership and exact duty must all pass, except designated report/journal GET endpoints: active `FINANCE_STAFF` may read those across cycles without a cycle assignment. This exception grants no mutations. Receiving access does not grant QC. Production QC and incoming-goods QC are distinct cycle assignments.
+2. Individual salary and full bank data need explicit salary:read / bank:read duties. Redact unauthorized fields in server responses; frontend masking is insufficient. Finance payroll reports return period totals only.
 3. Never approve a document created by the same actor. Check current ownership/assignment from trusted storage, then apply authority/threshold policies. PO and payroll preview controls demonstrate this boundary; the backend must enforce it atomically.
 4. Physical receipt and QC acceptance remain separate; held/rejected stock is not available. Support partial receipt/payment allocations and prevent double counting/over-allocation.
 5. Match invoices against eligible accepted quantities; prevent duplicate supplier invoices. The historical reference's partly-held payment behavior still requires analyst confirmation.

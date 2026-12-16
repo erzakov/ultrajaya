@@ -28,6 +28,7 @@ import {
   mapProductionBatchFromApi,
   mapMrpRequirementFromApi,
   PRODUCTION_UNITS,
+  createPlanningPeriods,
   type BatchStatus,
   type GudangHppViewOption,
   type HppAuditStatus,
@@ -169,31 +170,6 @@ type StockShortage = {
   stok_tersedia: number;
   kekurangan: number;
 };
-
-const MONTH_NAMES_ID = [
-  "Januari",
-  "Februari",
-  "Maret",
-  "April",
-  "Mei",
-  "Juni",
-  "Juli",
-  "Agustus",
-  "September",
-  "Oktober",
-  "November",
-  "Desember",
-] as const;
-
-function createPlanningPeriods(now = new Date()): string[] {
-  return Array.from({ length: 18 }, (_, offset) => {
-    const monthIndex = now.getMonth() + offset;
-    const year = now.getFullYear() + Math.floor(monthIndex / 12);
-    return [1, 2, 3, 4].map(
-      (week) => `${MONTH_NAMES_ID[monthIndex % 12]} ${year} - Week ${week}`,
-    );
-  }).flat();
-}
 
 function toRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {

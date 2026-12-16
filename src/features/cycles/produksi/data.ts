@@ -17,6 +17,31 @@ export const PRODUCTION_UNITS = [
 ] as const;
 export type ProductionUnit = (typeof PRODUCTION_UNITS)[number];
 
+const PLANNING_MONTH_NAMES_ID = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+] as const;
+
+export function createPlanningPeriods(now = new Date()): string[] {
+  return Array.from({ length: 21 }, (_, offset) => {
+    const date = new Date(now.getFullYear(), now.getMonth() + offset - 3, 1);
+    return [1, 2, 3, 4].map(
+      (week) =>
+        `${PLANNING_MONTH_NAMES_ID[date.getMonth()]} ${date.getFullYear()} - Week ${week}`,
+    );
+  }).flat();
+}
+
 export type PlanningViewOption = "orders" | "mps" | "mrp";
 export type GudangHppViewOption = "gudang" | "hpp";
 
@@ -1479,10 +1504,44 @@ export function computeBatchTotalCost(batch: ProductionBatchRecord): number {
   return batch.materialCost + batch.laborCost + batch.overheadCost;
 }
 
+export function computeHppFromCosts(
+  materialCost: number,
+  laborCost: number,
+  overheadCost: number,
+  actualQty: number,
+): { totalCost: number; unitHpp: number } | null {
+  const costs = [materialCost, laborCost, overheadCost];
+  if (
+    !costs.every((cost) => Number.isSafeInteger(cost) && cost >= 0) ||
+    !Number.isSafeInteger(actualQty) ||
+    actualQty <= 0
+  ) {
+    return null;
+  }
+
+  const totalCost = materialCost + laborCost + overheadCost;
+  if (!Number.isSafeInteger(totalCost) || totalCost <= 0) {
+    return null;
+  }
+
+  const whole = Math.floor(totalCost / actualQty);
+  const remainder = totalCost - whole * actualQty;
+  const unitHpp =
+    whole + (remainder >= Math.ceil(actualQty / 2) ? 1 : 0);
+
+  return Number.isSafeInteger(unitHpp) ? { totalCost, unitHpp } : null;
+}
+
 export function computeBatchUnitHpp(batch: ProductionBatchRecord): number {
   // HPP aktual hanya valid setelah hasil produksi tercatat di batch.
-  if (batch.actualQty <= 0) return 0;
-  return Math.round(computeBatchTotalCost(batch) / batch.actualQty);
+  return (
+    computeHppFromCosts(
+      batch.materialCost,
+      batch.laborCost,
+      batch.overheadCost,
+      batch.actualQty,
+    )?.unitHpp ?? 0
+  );
 }
 
 function firstRelation(raw: unknown) {

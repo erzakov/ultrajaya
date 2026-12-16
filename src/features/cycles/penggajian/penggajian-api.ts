@@ -111,6 +111,15 @@ export interface BackendPayroll {
   karyawan?: { nama_karyawan?: string; jabatan?: string } | null;
 }
 
+export interface BackendPayrollSummary {
+  bulan_periode: number;
+  tahun_periode: number;
+  total_karyawan: number;
+  total_gaji_kotor: number;
+  total_potongan: number;
+  total_gaji_bersih: number;
+}
+
 export interface BackendJurnal {
   id_jurnal: number;
   id_penggajian?: number | null;
@@ -161,6 +170,8 @@ export const penggajianApi = {
     }),
   evaluasi: () => request<BackendEvaluasi[]>("penggajian/evaluasi"),
   payroll: () => request<BackendPayroll[]>("penggajian/payroll"),
+  payrollSummary: () =>
+    request<BackendPayrollSummary[]>("penggajian/payroll/summary"),
   generatePayrollDraft: (body: {
     id_karyawan: number;
     bulan_periode: number;

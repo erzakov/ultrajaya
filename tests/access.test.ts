@@ -5,6 +5,7 @@ import {
   can,
   canDuty,
   canViewCycle,
+  isEligible,
   notCreator,
   authorize,
   AccessError,
@@ -12,6 +13,12 @@ import {
 } from "../src/lib/auth/permissions";
 import { safeDestination } from "../src/lib/auth/redirect";
 import { demoUser, DEMO_USERS } from "../src/lib/demo/users";
+import {
+  canReadCycleJournals,
+  canReadCycleReports,
+  canReadPayrollSummary,
+} from "../src/features/reports/access";
+import { CYCLES } from "../src/shared/cycles";
 test("exactly five roles have distinct fixture identities", () => {
   assert.equal(ROLES.length, 5);
   assert.equal(new Set(DEMO_USERS.map((u) => u.id)).size, 5);
@@ -47,6 +54,36 @@ test("sensitive payroll information needs explicit grants", () => {
     .duties.push("salary:read");
   assert.ok(can(hr, "salary:read"));
   assert.equal(can(hr, "bank:read"), false);
+});
+test("Finance can read every cycle report and journal without cycle duties", () => {
+  const finance = demoUser("FINANCE_STAFF");
+  finance.assignments = [];
+  for (const cycle of CYCLES) {
+    assert.equal(canReadCycleReports(finance, cycle.key), true);
+    assert.equal(canReadCycleJournals(finance, cycle.key), true);
+  }
+  assert.equal(can(finance, "reports:read"), true);
+  assert.equal(canReadPayrollSummary(finance), true);
+});
+test("manager report access remains limited to assigned cycles", () => {
+  const manager = demoUser("MANAGER_APPROVER");
+  manager.assignments = [{ cycle: "pendapatan", duties: ["cycle:read"] }];
+  assert.equal(can(manager, "reports:read"), true);
+  assert.equal(canReadCycleReports(manager, "pendapatan"), true);
+  assert.equal(canReadCycleJournals(manager, "pendapatan"), false);
+  assert.equal(isEligible("FINANCE_STAFF", "produksi", "journals:post"), false);
+  assert.equal(isEligible("FINANCE_STAFF", "penggajian", "journals:post"), false);
+});
+test("other roles retain assigned cycle and journal read boundaries", () => {
+  const operations = demoUser("OPERATIONS_STAFF");
+  operations.assignments = [
+    { cycle: "produksi", duties: ["cycle:read", "journals:read"] },
+  ];
+  assert.equal(canReadCycleReports(operations, "produksi"), true);
+  assert.equal(canReadCycleJournals(operations, "produksi"), true);
+  assert.equal(canReadCycleReports(operations, "pendapatan"), false);
+  assert.equal(canReadCycleJournals(operations, "pendapatan"), false);
+  assert.equal(canReadPayrollSummary(operations), false);
 });
 test("creator cannot approve; unrelated assigned manager can", () => {
   const manager = demoUser("MANAGER_APPROVER");

@@ -8,9 +8,28 @@ import {
   PRODUCT_CATALOG,
   PRODUKSI_TABS,
   buildSummaryDataset,
+  createPlanningPeriods,
   computeBatchTotalCost,
   computeBatchUnitHpp,
+  computeHppFromCosts,
 } from "../src/features/cycles/produksi/data";
+
+test("planning periods include the three previous months and retain future periods", () => {
+  const decemberPeriods = createPlanningPeriods(new Date(2026, 11, 17));
+  assert.equal(decemberPeriods.length, 21 * 4);
+  assert.deepEqual(decemberPeriods.slice(0, 4), [
+    "September 2026 - Week 1",
+    "September 2026 - Week 2",
+    "September 2026 - Week 3",
+    "September 2026 - Week 4",
+  ]);
+  assert.equal(decemberPeriods[11], "November 2026 - Week 4");
+  assert.equal(decemberPeriods[12], "Desember 2026 - Week 1");
+
+  const januaryPeriods = createPlanningPeriods(new Date(2027, 0, 17));
+  assert.equal(januaryPeriods[0], "Oktober 2026 - Week 1");
+  assert.equal(januaryPeriods[12], "Januari 2027 - Week 1");
+});
 
 test("produksi tabs are in exact order: Ringkasan, Perencanaan, Batch Produksi, Gudang & HPP", () => {
   assert.deepEqual(
@@ -106,6 +125,23 @@ test("batches cover Dalam Proses, Menunggu QC, Ditahan, and Dirilis QC with 3-st
       Math.round(totalCost / batch.actualQty),
     );
   }
+});
+
+test("HPP preview calculates safe totals and rounds unit costs half up", () => {
+  assert.deepEqual(computeHppFromCosts(7, 8, 5, 4), {
+    totalCost: 20,
+    unitHpp: 5,
+  });
+  assert.deepEqual(computeHppFromCosts(1, 0, 0, 2), {
+    totalCost: 1,
+    unitHpp: 1,
+  });
+  assert.equal(computeHppFromCosts(1.5, 0, 0, 2), null);
+  assert.equal(
+    computeHppFromCosts(Number.MAX_SAFE_INTEGER, 1, 0, 1),
+    null,
+  );
+  assert.equal(computeHppFromCosts(1, 0, 0, 0), null);
 });
 
 test("task queue references resolve to valid orders or batches", () => {

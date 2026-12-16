@@ -8,6 +8,7 @@ import { can } from "@/lib/auth/permissions";
 import {
   computeBatchTotalCost,
   computeBatchUnitHpp,
+  computeHppFromCosts,
   formatNumberId,
   formatQuantityWithUnit,
   formatRupiahFull,
@@ -1034,6 +1035,17 @@ export function HppBatchDrawer({
     batch.standardHppPerUnit > 0
       ? ((diffPerUnit / batch.standardHppPerUnit) * 100).toFixed(2)
       : "0.00";
+  const enteredCosts = [
+    materialCostInput,
+    laborCostInput,
+    overheadCostInput,
+  ].map((value) => value.trim() === "" ? Number.NaN : Number(value));
+  const hppPreview = computeHppFromCosts(
+    enteredCosts[0],
+    enteredCosts[1],
+    enteredCosts[2],
+    batch.actualQty,
+  );
 
   return (
     <DrawerShell
@@ -1134,8 +1146,8 @@ export function HppBatchDrawer({
           <div className={styles.drawerSection}>
             <h3>Input Komponen Biaya oleh Finance</h3>
             <p className={styles.drawerNotice}>
-              Masukkan biaya aktual untuk batch ini. HPP per {batch.unit} dihitung otomatis
-              dari total biaya dibagi kuantitas hasil produksi.
+              Masukkan komponen biaya aktual. Total HPP dan HPP per {batch.unit}
+              dihitung otomatis dari nilai di form dan kuantitas hasil produksi.
             </p>
             <div className={styles.drawerForm}>
               <label>
@@ -1175,24 +1187,30 @@ export function HppBatchDrawer({
                 <button
                   type="button"
                   className={styles.primaryButton}
-                  disabled={
-                    !canReviewHpp ||
-                    [materialCostInput, laborCostInput, overheadCostInput].some(
-                      (value) => value.trim() === "" || !Number.isFinite(Number(value)) || Number(value) < 0,
-                    ) ||
-                    Number(materialCostInput) + Number(laborCostInput) + Number(overheadCostInput) <= 0
-                  }
+                  disabled={!canReviewHpp || hppPreview === null}
                   onClick={() =>
                     onSaveHppCosts(batch.id, {
-                      material_cost: Number(materialCostInput),
-                      labor_cost: Number(laborCostInput),
-                      overhead_cost: Number(overheadCostInput),
+                      material_cost: enteredCosts[0],
+                      labor_cost: enteredCosts[1],
+                      overhead_cost: enteredCosts[2],
                     })
                   }
                 >
                   Simpan Komponen Biaya
                 </button>
               </div>
+            </div>
+            <div className={styles.drawerNotice} role="status" aria-live="polite">
+              {hppPreview ? (
+                <>
+                  Pratinjau otomatis (belum disimpan): total HPP{" "}
+                  <strong>{formatRupiahFull(hppPreview.totalCost)}</strong> ·
+                  HPP per {batch.unit}{" "}
+                  <strong>{formatRupiahFull(hppPreview.unitHpp)}</strong>
+                </>
+              ) : (
+                "Masukkan biaya sebagai rupiah bulat yang valid dan kuantitas aktual harus lebih dari nol untuk melihat pratinjau HPP."
+              )}
             </div>
           </div>
         )}

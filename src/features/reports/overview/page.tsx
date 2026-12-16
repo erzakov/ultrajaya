@@ -1,28 +1,36 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import type { User } from "@/shared/contracts/auth";
-import { canViewCycle } from "@/lib/auth/permissions";
+import { canReadCycleJournals, canReadCycleReports } from "../access";
 import { CYCLES, type CycleKey } from "@/shared/cycles";
-import { JournalsView } from "@/features/finance/journals-view";
+import { CycleJournalsPanel } from "./cycle-journals-panel";
+import { ProductionJournalPanel } from "@/features/cycles/produksi/production-journal-panel";
 import {
-  ProductionJournalPanel,
-  type ProductionReportDocumentKey,
-} from "@/features/cycles/produksi/production-journal-panel";
+  ReportDocumentPanel,
+  type ReportDocument,
+} from "./report-document-panel";
 import styles from "@/components/foundation.module.css";
+import reportSwitchStyles from "@/features/cycles/penggajian/penggajian.module.css";
 import productionStyles from "@/features/cycles/produksi/produksi.module.css";
 
 type ViewMode = "laporan" | "jurnal";
-type ReportDocument = {
-  key: string;
-  title: string;
-  description: string;
-  href: string;
-  placeholder?: boolean;
-  journalSources?: readonly string[];
-  productionDocumentKey?: ProductionReportDocumentKey;
-};
+
+function canReadView(user: User, cycle: CycleKey, mode: ViewMode) {
+  return mode === "laporan"
+    ? canReadCycleReports(user, cycle)
+    : canReadCycleJournals(user, cycle);
+}
+
+function preferredView(
+  user: User,
+  cycle: CycleKey,
+  preferred: ViewMode,
+): ViewMode {
+  if (canReadView(user, cycle, preferred)) return preferred;
+  return preferred === "laporan" ? "jurnal" : "laporan";
+}
 
 const DOCUMENTS: Record<
   CycleKey,
@@ -35,14 +43,12 @@ const DOCUMENTS: Record<
         title: "Piutang",
         description:
           "Tinjau saldo piutang, umur tagihan, serta tindak lanjut invoice pelanggan.",
-        href: "/cycles/pendapatan?tab=piutang",
       },
       {
         key: "kas",
         title: "Kas",
         description:
           "Lihat aktivitas penerimaan kas dan rekonsiliasi pembayaran pada siklus pendapatan.",
-        href: "/cycles/pendapatan",
       },
     ],
     jurnal: [
@@ -51,14 +57,12 @@ const DOCUMENTS: Record<
         title: "Sales Journal",
         description:
           "Jurnal transaksi penjualan, piutang pelanggan, dan pajak keluaran.",
-        href: "/cycles/pendapatan?tab=piutang",
       },
       {
         key: "cash-receipt-journal",
         title: "Cash Receipt Journal (Penerimaan Kas)",
         description:
           "Jurnal penerimaan kas dari pelunasan piutang pelanggan.",
-        href: "/cycles/pendapatan",
       },
     ],
   },
@@ -69,14 +73,12 @@ const DOCUMENTS: Record<
         title: "Utang",
         description:
           "Tinjau saldo utang pemasok, faktur, dan status pembayarannya.",
-        href: "/cycles/pengeluaran?tab=utang",
       },
       {
         key: "kas",
         title: "Kas",
         description:
           "Lihat pembayaran pemasok dan pengeluaran kas pada siklus pengeluaran.",
-        href: "/cycles/pengeluaran?tab=utang",
       },
     ],
     jurnal: [
@@ -85,14 +87,12 @@ const DOCUMENTS: Record<
         title: "Jurnal Pembelian",
         description:
           "Jurnal pembelian bahan/barang dan pencatatan kewajiban kepada pemasok.",
-        href: "/cycles/pengeluaran?tab=pembelian",
       },
       {
         key: "cash-disbursement-journal",
         title: "Jurnal Pengeluaran Kas",
         description:
           "Jurnal pembayaran utang pemasok dan transaksi pengeluaran kas.",
-        href: "/cycles/pengeluaran?tab=utang",
       },
     ],
   },
@@ -103,7 +103,6 @@ const DOCUMENTS: Record<
         title: "Laporan Biaya Produksi",
         description:
           "Ringkasan biaya bahan baku, upah langsung, overhead, dan HPP per batch.",
-        href: "/cycles/produksi?tab=gudang-hpp",
         productionDocumentKey: "production-cost",
       },
     ],
@@ -113,7 +112,6 @@ const DOCUMENTS: Record<
         title: "Jurnal Pemakaian Bahan Baku",
         description:
           "Pemakaian bahan baku yang dibebankan ke Barang Dalam Proses.",
-        href: "/cycles/produksi?tab=gudang-hpp",
         journalSources: ["PRODUKSI_PEMAKAIAN_BAHAN"],
         productionDocumentKey: "raw-material-usage",
       },
@@ -122,7 +120,6 @@ const DOCUMENTS: Record<
         title: "Jurnal Upah Langsung & Overhead",
         description:
           "Akumulasi biaya tenaga kerja langsung dan overhead produksi.",
-        href: "/cycles/produksi?tab=gudang-hpp",
         journalSources: ["PRODUKSI_TKL", "PRODUKSI_BOP"],
         productionDocumentKey: "direct-labor-overhead",
       },
@@ -131,7 +128,6 @@ const DOCUMENTS: Record<
         title: "Jurnal Produk Selesai",
         description:
           "Pemindahan biaya batch selesai dari Barang Dalam Proses ke persediaan barang jadi.",
-        href: "/cycles/produksi?tab=gudang-hpp",
         journalSources: ["PRODUKSI_PENYELESAIAN"],
         productionDocumentKey: "finished-goods",
       },
@@ -144,8 +140,6 @@ const DOCUMENTS: Record<
         title: "Rekap Penggajian",
         description:
           "Ringkasan periode penggajian dan komponen biaya karyawan.",
-        href: "/cycles/penggajian?tab=penggajian",
-        placeholder: true,
       },
     ],
     jurnal: [
@@ -154,65 +148,48 @@ const DOCUMENTS: Record<
         title: "Jurnal Gaji (termasuk BPJS perusahaan)",
         description:
           "Akrual beban gaji dan kontribusi BPJS yang ditanggung perusahaan.",
-        href: "/cycles/penggajian?tab=penggajian",
       },
       {
         key: "payroll-payment",
         title: "Jurnal Pembayaran Gaji",
         description:
           "Pencatatan pembayaran gaji kepada karyawan.",
-        href: "/cycles/penggajian?tab=penggajian",
       },
       {
         key: "tax-bpjs-remittance",
         title: "Jurnal Setoran Pajak & BPJS",
         description:
           "Pencatatan setoran PPh 21 dan kewajiban BPJS.",
-        href: "/cycles/penggajian?tab=penggajian",
       },
     ],
   },
 };
 
-function ReportDocumentPanel({
-  cycleTitle,
-  document,
-}: {
-  cycleTitle: string;
-  document: ReportDocument;
-}) {
-  return (
-    <section className={productionStyles.card}>
-      <div className={productionStyles.cardHeader}>
-        <div className={productionStyles.cardTitleGroup}>
-          <h2 className={productionStyles.cardTitle}>{document.title}</h2>
-          <p>{document.description}</p>
-        </div>
-        <Link href={document.href} className={productionStyles.secondaryButton}>
-          Buka modul
-        </Link>
-      </div>
-      <div className={productionStyles.drawerNotice}>
-        <p>
-          {document.placeholder
-            ? "Rekap penggajian belum tersedia sebagai laporan terpisah."
-            : `Data ${document.title} dikelola pada modul Siklus ${cycleTitle}.`}
-        </p>
-      </div>
-    </section>
-  );
-}
-
 export function ReportsPage({ user }: { user: User }) {
-  const allowedCycles =
-    user.role === "FINANCE_STAFF"
-      ? CYCLES
-      : CYCLES.filter((cycle) => canViewCycle(user, cycle.key));
-  const initialCycle = allowedCycles[0]?.key ?? "pendapatan";
+  const searchParams = useSearchParams();
+  const allowedCycles = CYCLES.filter((cycle) =>
+    canReadCycleReports(user, cycle.key) ||
+    canReadCycleJournals(user, cycle.key),
+  );
+  const requestedCycle = searchParams.get("cycle");
+  const initialCycle =
+    allowedCycles.find((cycle) => cycle.key === requestedCycle)?.key ??
+    allowedCycles[0]?.key ??
+    "pendapatan";
+  const requestedViewMode: ViewMode =
+    searchParams.get("view") === "jurnal" ? "jurnal" : "laporan";
+  const initialViewMode = preferredView(
+    user,
+    initialCycle,
+    requestedViewMode,
+  );
   const [activeCycle, setActiveCycle] = useState<CycleKey>(initialCycle);
-  const [viewMode, setViewMode] = useState<ViewMode>("laporan");
+  const [viewMode, setViewMode] = useState<ViewMode>(initialViewMode);
+  const [journalSearch, setJournalSearch] = useState(
+    searchParams.get("search") ?? "",
+  );
   const [activeDocument, setActiveDocument] = useState(
-    DOCUMENTS[initialCycle].laporan[0].key,
+    DOCUMENTS[initialCycle][initialViewMode][0].key,
   );
 
   const visibleCycle = allowedCycles.some(
@@ -225,14 +202,20 @@ export function ReportsPage({ user }: { user: User }) {
   const selectedDocument =
     documents.find((document) => document.key === activeDocument) ??
     documents[0];
+  const canReadSelectedJournal =
+    !!visibleCycle && canReadCycleJournals(user, visibleCycle);
 
   function selectCycle(cycle: CycleKey) {
+    const nextViewMode = preferredView(user, cycle, viewMode);
     setActiveCycle(cycle);
-    setActiveDocument(DOCUMENTS[cycle][viewMode][0].key);
+    setViewMode(nextViewMode);
+    setJournalSearch("");
+    setActiveDocument(DOCUMENTS[cycle][nextViewMode][0].key);
   }
 
   function selectViewMode(mode: ViewMode) {
     setViewMode(mode);
+    setJournalSearch("");
     if (visibleCycle) {
       setActiveDocument(DOCUMENTS[visibleCycle][mode][0].key);
     }
@@ -283,26 +266,30 @@ export function ReportsPage({ user }: { user: User }) {
           >
             <div className={styles.reportModeSwitch}>
               <div
-                className={productionStyles.subViewSwitch}
+                className={reportSwitchStyles.subViewSwitch}
                 role="group"
                 aria-label="Pilih tampilan"
               >
-                <button
-                  type="button"
-                  className={productionStyles.subViewButton}
-                  aria-pressed={viewMode === "laporan"}
-                  onClick={() => selectViewMode("laporan")}
-                >
-                  Laporan
-                </button>
-                <button
-                  type="button"
-                  className={productionStyles.subViewButton}
-                  aria-pressed={viewMode === "jurnal"}
-                  onClick={() => selectViewMode("jurnal")}
-                >
-                  Jurnal
-                </button>
+                {canReadCycleReports(user, visibleCycle) && (
+                  <button
+                    type="button"
+                    className={reportSwitchStyles.subViewButton}
+                    aria-pressed={viewMode === "laporan"}
+                    onClick={() => selectViewMode("laporan")}
+                  >
+                    Laporan
+                  </button>
+                )}
+                {canReadCycleJournals(user, visibleCycle) && (
+                  <button
+                    type="button"
+                    className={reportSwitchStyles.subViewButton}
+                    aria-pressed={viewMode === "jurnal"}
+                    onClick={() => selectViewMode("jurnal")}
+                  >
+                    Jurnal
+                  </button>
+                )}
               </div>
             </div>
 
@@ -336,26 +323,55 @@ export function ReportsPage({ user }: { user: User }) {
                 className={styles.reportDocumentPanel}
               >
                 {visibleCycle === "produksi" &&
-                selectedDocument.productionDocumentKey ? (
+                selectedDocument.productionDocumentKey &&
+                (viewMode !== "jurnal" || canReadSelectedJournal) ? (
                   <ProductionJournalPanel
                     key={selectedDocument.productionDocumentKey}
                     user={user}
                     documentKey={selectedDocument.productionDocumentKey}
                   />
-                ) : viewMode === "laporan" ? (
+                ) : viewMode === "jurnal" &&
+                  visibleCycle === "produksi" &&
+                  !canReadSelectedJournal ? (
+                  <section className={productionStyles.card}>
+                    <div className={productionStyles.cardTitleGroup}>
+                      <h2 className={productionStyles.cardTitle}>
+                        {selectedDocument.title}
+                      </h2>
+                      <p>
+                        Akun Anda belum memiliki izin untuk melihat jurnal
+                        Siklus {cycleInfo.title}.
+                      </p>
+                    </div>
+                  </section>
+                ) : viewMode === "laporan" &&
+                  canReadCycleReports(user, visibleCycle) ? (
                   <ReportDocumentPanel
-                    cycleTitle={cycleInfo.title}
+                    key={`${visibleCycle}-${selectedDocument.key}`}
+                    cycle={visibleCycle}
                     document={selectedDocument}
+                    user={user}
+                  />
+                ) : canReadSelectedJournal ? (
+                  <CycleJournalsPanel
+                    key={`${visibleCycle}-${selectedDocument.key}`}
+                    cycle={visibleCycle}
+                    document={selectedDocument}
+                    search={journalSearch}
+                    onClearSearch={() => setJournalSearch("")}
                   />
                 ) : (
-                  user.role === "FINANCE_STAFF" && (
-                    <JournalsView
-                      key={`${visibleCycle}-${selectedDocument.key}`}
-                      cycle={visibleCycle}
-                      sources={selectedDocument.journalSources}
-                      documentTitle={selectedDocument.title}
-                    />
-                  )
+                  <section className={productionStyles.card}>
+                    <div className={productionStyles.cardTitleGroup}>
+                      <h2 className={productionStyles.cardTitle}>
+                        {selectedDocument.title}
+                      </h2>
+                      <p>
+                        Akun Anda belum memiliki izin untuk melihat jurnal
+                        Siklus {cycleInfo.title}.
+                      </p>
+                    </div>
+                  </section>
                 )}
               </div>
             )}

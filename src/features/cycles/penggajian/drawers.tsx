@@ -1270,7 +1270,7 @@ export function PayPeriodActionDrawer({
         <div className={styles.drawerActions}>
           {period.journalNumber && canSeeGl && (
             <Link
-              href={`/finance/journals?search=${encodeURIComponent(period.journalNumber)}`}
+              href={`/reports?cycle=penggajian&view=jurnal&search=${encodeURIComponent(period.journalNumber)}`}
               className={styles.secondaryButton}
             >
               Buka Jurnal {period.journalNumber} di Buku Besar

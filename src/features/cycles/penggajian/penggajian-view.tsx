@@ -1145,7 +1145,7 @@ export function PenggajianView({
                 <div className={styles.journalActions}>
                   {activeDetailPeriod.journalNumber && canSeeGl && (
                     <Link
-                      href={`/finance/journals?search=${encodeURIComponent(activeDetailPeriod.journalNumber)}`}
+                      href={`/reports?cycle=penggajian&view=jurnal&search=${encodeURIComponent(activeDetailPeriod.journalNumber)}`}
                       className={styles.secondaryButton}
                     >
                       Lihat Jurnal {activeDetailPeriod.journalNumber}
@@ -1389,7 +1389,7 @@ export function PenggajianView({
 
                   {activeDetailPeriod.journalNumber && canSeeGl ? (
                     <Link
-                      href={`/finance/journals?search=${encodeURIComponent(activeDetailPeriod.journalNumber)}`}
+                      href={`/reports?cycle=penggajian&view=jurnal&search=${encodeURIComponent(activeDetailPeriod.journalNumber)}`}
                       className={styles.secondaryButton}
                     >
                       Buka Jurnal di Buku Besar

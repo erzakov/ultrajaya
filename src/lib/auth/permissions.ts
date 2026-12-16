@@ -13,6 +13,12 @@ export const DUTY_CATALOG = [
     roles: [...OPS, ...FIN, ...MAN],
   },
   {
+    key: "journals:read",
+    cycle: "pendapatan",
+    label: "Lihat jurnal pendapatan",
+    roles: FIN,
+  },
+  {
     key: "sales_orders:write",
     cycle: "pendapatan",
     label: "Buat pesanan penjualan",
@@ -65,6 +71,12 @@ export const DUTY_CATALOG = [
     cycle: "pengeluaran",
     label: "Lihat siklus pengeluaran",
     roles: [...OPS, ...FIN, ...MAN],
+  },
+  {
+    key: "journals:read",
+    cycle: "pengeluaran",
+    label: "Lihat jurnal pengeluaran",
+    roles: FIN,
   },
   {
     key: "requests:write",
@@ -172,7 +184,7 @@ export const DUTY_CATALOG = [
     key: "journals:post",
     cycle: "produksi",
     label: "Posting jurnal produksi",
-    roles: FIN,
+    roles: [],
   },
   {
     key: "cycle:read",
@@ -227,7 +239,7 @@ export const DUTY_CATALOG = [
     key: "journals:post",
     cycle: "penggajian",
     label: "Posting jurnal penggajian",
-    roles: FIN,
+    roles: [],
   },
   {
     key: "journals:read",
@@ -299,7 +311,14 @@ export function can(
   if (permission === "reports:read")
     return (
       actor.role === "SYSTEM_ADMIN" ||
-      actor.assignments.some((a) => canViewCycle(actor, a.cycle))
+      actor.role === "FINANCE_STAFF" ||
+      actor.assignments.some(
+        (a) =>
+          canViewCycle(actor, a.cycle) ||
+          canDuty(actor, a.cycle, "journals:read") ||
+          (a.cycle === "penggajian" &&
+            canDuty(actor, a.cycle, "payroll:totals")),
+      )
     );
   if (permission === "audit:read") return false;
   return DUTY_CATALOG.some(
