@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { User } from "@/shared/contracts/auth";
@@ -15,6 +15,13 @@ import {
   type QueueTask,
   type SalesOrderItem,
 } from "./data";
+import {
+  mapReceiptsToInstallmentHistory,
+  pendapatanApi,
+  type InstallmentHistoryItem,
+  type RevenueProductOption,
+  type RevenueWarehouseOption,
+} from "./pendapatan-api";
 import styles from "./pendapatan.module.css";
 
 function DrawerShell({
@@ -96,26 +103,34 @@ export function CreateOrderDrawer({
   onOpenChange,
   user,
   customers,
+  products,
+  warehouses,
   onCreateOrder,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   user: User;
   customers: CustomerRecord[];
+  products: RevenueProductOption[];
+  warehouses: RevenueWarehouseOption[];
   onCreateOrder: (input: {
     customerId: string;
     productId: number;
     quantity: number;
     unitPrice: number;
-    warehouse: string;
+    warehouseId: string;
+    warehouseName: string;
+    paymentMethod: "KREDIT" | "TUNAI";
   }) => Promise<void>;
 }) {
   const canCreate = can(user, "sales_orders:write");
   const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
-  const [productId, setProductId] = useState(1);
+  const [productId, setProductId] = useState<number>(products[0]?.id ?? 1);
   const [quantityInput, setQuantityInput] = useState("10");
-  const [unitPriceInput, setUnitPriceInput] = useState("150000");
-  const [warehouse, setWarehouse] = useState("Gudang Jadi Cimahi");
+  const [warehouseId, setWarehouseId] = useState(warehouses[0]?.id ?? "");
+  const [paymentMethod, setPaymentMethod] = useState<"KREDIT" | "TUNAI">(
+    "KREDIT",
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -124,21 +139,37 @@ export function CreateOrderDrawer({
       ? customerId
       : (customers[0]?.id ?? "");
 
+  const selectedProduct =
+    products.find((p) => p.id === productId) ?? products[0] ?? null;
+  const effectiveProductId = selectedProduct?.id ?? 0;
+  const lockedUnit = selectedProduct?.unit ?? "karton";
+  const lockedUnitPrice = selectedProduct?.unitPrice ?? 0;
+
+  const selectedWarehouse =
+    warehouses.find((w) => w.id === warehouseId) ?? warehouses[0] ?? null;
+
+  const parsedQty = Number(quantityInput.replaceAll(/[^0-9]/g, ""));
+  const validQty =
+    Number.isSafeInteger(parsedQty) && parsedQty > 0 ? parsedQty : 0;
+  const calculatedOrderValue = validQty * lockedUnitPrice;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!canCreate || submitting) return;
-    const quantity = Number(quantityInput.replaceAll(/[^0-9]/g, ""));
-    const unitPrice = Number(unitPriceInput.replaceAll(/[^0-9]/g, ""));
     if (!selectedCustomerId) {
       setError("Pilih pelanggan terlebih dahulu.");
       return;
     }
-    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+    if (!selectedProduct || effectiveProductId <= 0 || lockedUnitPrice <= 0) {
+      setError("Pilih produk katalog terlebih dahulu.");
+      return;
+    }
+    if (validQty <= 0) {
       setError("Masukkan kuantitas pesanan yang valid.");
       return;
     }
-    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-      setError("Masukkan harga satuan yang valid.");
+    if (!selectedWarehouse) {
+      setError("Pilih gudang asal terlebih dahulu.");
       return;
     }
     setError(null);
@@ -146,10 +177,12 @@ export function CreateOrderDrawer({
     try {
       await onCreateOrder({
         customerId: selectedCustomerId,
-        productId,
-        quantity,
-        unitPrice,
-        warehouse,
+        productId: effectiveProductId,
+        quantity: validQty,
+        unitPrice: lockedUnitPrice,
+        warehouseId: selectedWarehouse.id,
+        warehouseName: selectedWarehouse.name,
+        paymentMethod,
       });
       onOpenChange(false);
     } catch (err) {
@@ -182,29 +215,58 @@ export function CreateOrderDrawer({
             <select
               value={selectedCustomerId}
               onChange={(e) => setCustomerId(e.target.value)}
-              disabled={!canCreate || submitting}
+              disabled={!canCreate || submitting || customers.length === 0}
             >
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.code})
-                </option>
-              ))}
+              {customers.length === 0 ? (
+                <option value="">Memuat daftar pelanggan...</option>
+              ) : (
+                customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code})
+                  </option>
+                ))
+              )}
             </select>
           </label>
           <label>
             Produk
             <select
-              value={productId}
+              value={effectiveProductId}
               onChange={(e) => setProductId(Number(e.target.value))}
-              disabled={!canCreate || submitting}
+              disabled={!canCreate || submitting || products.length === 0}
             >
-              <option value={1}>Ultra Milk Full Cream 1L (PRD-0001)</option>
-              <option value={2}>Ultra Milk Cokelat 1L (PRD-0002)</option>
-              <option value={3}>Teh Kotak Jasmine 300ml (PRD-0003)</option>
+              {products.length === 0 ? (
+                <option value={0}>Memuat daftar produk...</option>
+              ) : (
+                products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.sku})
+                  </option>
+                ))
+              )}
             </select>
           </label>
+          <div className={styles.metaGrid}>
+            <label>
+              Satuan (Terkunci)
+              <input type="text" value={lockedUnit} readOnly tabIndex={-1} />
+            </label>
+            <label>
+              Harga Satuan (Terkunci)
+              <input
+                type="text"
+                value={
+                  selectedProduct
+                    ? `${formatRupiahFull(lockedUnitPrice)} / ${lockedUnit}`
+                    : "-"
+                }
+                readOnly
+                tabIndex={-1}
+              />
+            </label>
+          </div>
           <label>
-            Kuantitas (karton/unit)
+            Kuantitas ({lockedUnit})
             <input
               type="number"
               min={1}
@@ -215,31 +277,43 @@ export function CreateOrderDrawer({
             />
           </label>
           <label>
-            Harga Satuan (Rp)
+            Nilai Pesanan Otomatis (Qty × Harga Satuan)
             <input
-              type="number"
-              min={1000}
-              step={1000}
-              value={unitPriceInput}
-              onChange={(e) => setUnitPriceInput(e.target.value)}
-              disabled={!canCreate || submitting}
-              required
+              type="text"
+              value={formatRupiahFull(calculatedOrderValue)}
+              readOnly
+              tabIndex={-1}
             />
           </label>
           <label>
             Gudang Asal
             <select
-              value={warehouse}
-              onChange={(e) => setWarehouse(e.target.value)}
+              value={selectedWarehouse?.id ?? ""}
+              onChange={(e) => setWarehouseId(e.target.value)}
+              disabled={!canCreate || submitting || warehouses.length === 0}
+            >
+              {warehouses.length === 0 ? (
+                <option value="">Memuat daftar gudang...</option>
+              ) : (
+                warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.code})
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <label>
+            Metode Pembayaran
+            <select
+              value={paymentMethod}
+              onChange={(e) =>
+                setPaymentMethod(e.target.value as "KREDIT" | "TUNAI")
+              }
               disabled={!canCreate || submitting}
             >
-              <option value="Gudang Jadi Cimahi">Gudang Jadi Cimahi</option>
-              <option value="Gudang Distribusi Bandung">
-                Gudang Distribusi Bandung
-              </option>
-              <option value="Gudang Distribusi Semarang">
-                Gudang Distribusi Semarang
-              </option>
+              <option value="KREDIT">Kredit (Piutang Usaha)</option>
+              <option value="TUNAI">Tunai (Pembayaran Langsung)</option>
             </select>
           </label>
           {error && (
@@ -259,7 +333,13 @@ export function CreateOrderDrawer({
             <button
               type="submit"
               className={styles.primaryButton}
-              disabled={!canCreate || submitting}
+              disabled={
+                !canCreate ||
+                submitting ||
+                !selectedProduct ||
+                !selectedWarehouse ||
+                !selectedCustomerId
+              }
             >
               {submitting ? "Menyimpan..." : "Simpan Sales Order"}
             </button>
@@ -497,11 +577,63 @@ export function InvoiceDetailDrawer({
   const [paymentInput, setPaymentInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [historyState, setHistoryState] = useState<{
+    invoiceId: number | null;
+    items: InstallmentHistoryItem[];
+    error: string | null;
+  }>({
+    invoiceId: null,
+    items: [],
+    error: null,
+  });
+
+  const numericInvoiceId =
+    invoice &&
+    Number.isSafeInteger(Number(invoice.id)) &&
+    Number(invoice.id) > 0
+      ? Number(invoice.id)
+      : null;
+
+  useEffect(() => {
+    if (numericInvoiceId === null) return;
+    let active = true;
+    pendapatanApi
+      .cashReceiptsByInvoice(numericInvoiceId)
+      .then((res) => {
+        if (!active) return;
+        setHistoryState({
+          invoiceId: numericInvoiceId,
+          items: mapReceiptsToInstallmentHistory(res.items, numericInvoiceId),
+          error: null,
+        });
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setHistoryState({
+          invoiceId: numericInvoiceId,
+          items: [],
+          error:
+            err instanceof Error
+              ? err.message
+              : "Gagal memuat riwayat cicilan.",
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [numericInvoiceId, invoice?.remainingAmount]);
 
   if (!invoice) return null;
 
   const canRecordPayment = can(user, "receipts_incoming:write");
   const canMatch = can(user, "customer_invoices:write");
+  const loadingHistory =
+    numericInvoiceId !== null && historyState.invoiceId !== numericInvoiceId;
+  const installments =
+    numericInvoiceId !== null && historyState.invoiceId === numericInvoiceId
+      ? historyState.items
+      : [];
+  const nextInstallmentNum = installments.length + 1;
 
   async function handlePaymentSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -572,6 +704,58 @@ export function InvoiceDetailDrawer({
           </p>
         </div>
 
+        <div className={styles.drawerSection}>
+          <div className={styles.customerCardTop}>
+            <h3>Riwayat Pembayaran (Maks. 3x Cicilan)</h3>
+            <span className={`${styles.pill} ${styles.pillInfo}`}>
+              {installments.length}/3 Cicilan
+            </span>
+          </div>
+          {loadingHistory ? (
+            <p style={{ margin: 0, fontSize: 13, color: "#52658a" }}>
+              Memuat riwayat pembayaran...
+            </p>
+          ) : historyState.error &&
+            historyState.invoiceId === numericInvoiceId ? (
+            <p className="field-error" role="alert">
+              {historyState.error}
+            </p>
+          ) : (
+            <div className={styles.tableWrap}>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Cicilan ke-</th>
+                    <th scope="col">Tanggal Pembayaran</th>
+                    <th scope="col">Nominal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {installments.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className={styles.emptyRow}>
+                        Belum ada pembayaran cicilan tercatat untuk invoice ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    installments.map((item) => (
+                      <tr key={item.id}>
+                        <td className={styles.tabular}>
+                          {item.installmentLabel}
+                        </td>
+                        <td>{item.dateLabel}</td>
+                        <td className={styles.tabular}>
+                          {formatRupiahFull(item.amount)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
         {invoice.status === "Perlu pencocokan" && (
           <>
             {!canMatch && (
@@ -626,8 +810,16 @@ export function InvoiceDetailDrawer({
                 <strong>Treasury</strong>.
               </div>
             )}
+            {nextInstallmentNum === 3 && invoice.remainingAmount > 0 && (
+              <div className={styles.drawerNotice} role="status">
+                Ini adalah <strong>cicilan ke-3 (3/3)</strong>. Pembayaran wajib
+                melunasi seluruh sisa piutang sebesar{" "}
+                <strong>{formatRupiahFull(invoice.remainingAmount)}</strong>.
+              </div>
+            )}
             <label>
-              Nominal Pembayaran Diterima (Rp)
+              Nominal Pembayaran Diterima — Cicilan{" "}
+              {Math.min(nextInstallmentNum, 3)}/3 (Rp)
               <input
                 type="number"
                 min={1}

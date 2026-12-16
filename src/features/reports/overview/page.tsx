@@ -57,12 +57,16 @@ const DOCUMENTS: Record<
         title: "Sales Journal",
         description:
           "Jurnal transaksi penjualan, piutang pelanggan, dan pajak keluaran.",
+        href: "/cycles/pendapatan?tab=piutang",
+        journalSources: ["PENJUALAN_KREDIT", "CUSTOMER_INVOICE"],
       },
       {
         key: "cash-receipt-journal",
         title: "Cash Receipt Journal (Penerimaan Kas)",
         description:
-          "Jurnal penerimaan kas dari pelunasan piutang pelanggan.",
+          "Jurnal penerimaan kas dari penjualan tunai dan pelunasan piutang pelanggan.",
+        href: "/cycles/pendapatan",
+        journalSources: ["PENJUALAN_TUNAI", "PENERIMAAN_KAS", "CASH_RECEIPT"],
       },
     ],
   },

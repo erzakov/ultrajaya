@@ -179,11 +179,39 @@ export function PengeluaranView({
           pengeluaranApi.pemasok(), pengeluaranApi.payables(), pengeluaranApi.bahan(), pengeluaranApi.payments(),
         ]);
         const [fpbbDetails, rfqDetails, poDetails, receiptDetails, invoiceDetails] = await Promise.all([
-          Promise.all(apiRows(fpbbResult).map((r) => pengeluaranApi.fpbbById(recordNumber(r, "permintaan_id")))),
-          Promise.all(apiRows(rfqResult).map((r) => pengeluaranApi.rfqById(recordNumber(r, "rfq_id")))),
-          Promise.all(apiRows(poResult).map((r) => pengeluaranApi.poById(recordNumber(r, "po_id")))),
-          Promise.all(apiRows(receiptResult).map((r) => pengeluaranApi.receiptById(recordNumber(r, "penerimaan_id")))),
-          Promise.all(apiRows(invoiceResult).map((r) => pengeluaranApi.invoiceById(recordNumber(r, "faktur_id")))),
+          Promise.all(
+            apiRows(fpbbResult)
+              .filter((r) => recordNumber(r, "permintaan_id") > 0)
+              .map((r) =>
+                Array.isArray(r.details)
+                  ? Promise.resolve(r)
+                  : pengeluaranApi.fpbbById(recordNumber(r, "permintaan_id")),
+              ),
+          ),
+          Promise.all(
+            apiRows(rfqResult)
+              .filter((r) => recordNumber(r, "rfq_id") > 0)
+              .map((r) => pengeluaranApi.rfqById(recordNumber(r, "rfq_id"))),
+          ),
+          Promise.all(
+            apiRows(poResult)
+              .filter((r) => recordNumber(r, "po_id") > 0)
+              .map((r) => pengeluaranApi.poById(recordNumber(r, "po_id"))),
+          ),
+          Promise.all(
+            apiRows(receiptResult)
+              .filter((r) => recordNumber(r, "penerimaan_id") > 0)
+              .map((r) =>
+                pengeluaranApi.receiptById(recordNumber(r, "penerimaan_id")),
+              ),
+          ),
+          Promise.all(
+            apiRows(invoiceResult)
+              .filter((r) => recordNumber(r, "faktur_id") > 0)
+              .map((r) =>
+                pengeluaranApi.invoiceById(recordNumber(r, "faktur_id")),
+              ),
+          ),
         ]);
         if (!active) return;
 

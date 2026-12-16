@@ -96,9 +96,50 @@ export interface BackendCustomer {
   version: number;
 }
 
+export interface BackendProduct {
+  productId: number;
+  sku: string;
+  productName: string;
+  packSpec?: string;
+  unit: string;
+  hppMinor?: number;
+  unitCostMinor: number;
+  sellingPriceMinor: number;
+  unitPriceMinor?: number;
+  qtyAvailable?: number;
+}
+
+export interface BackendWarehouse {
+  warehouseId: string;
+  warehouseCode: string;
+  warehouseName: string;
+  region?: string;
+}
+
+export interface RevenueProductOption {
+  id: number;
+  sku: string;
+  name: string;
+  packSpec: string;
+  unit: string;
+  hpp: number;
+  unitPrice: number;
+  availableStock: number;
+}
+
+export interface RevenueWarehouseOption {
+  id: string;
+  code: string;
+  name: string;
+  region: string;
+}
+
 export interface BackendSalesOrderItem {
   soDetailId?: number;
   productId: number;
+  sku?: string | null;
+  productName?: string | null;
+  unit?: string | null;
   quantity: number;
   unitPrice: number;
   lineTotal: number;
@@ -112,6 +153,9 @@ export interface BackendSalesOrder {
   createdByUserId?: string;
   createdBy?: string;
   soDate: string;
+  warehouseId?: string | null;
+  warehouseName?: string | null;
+  paymentMethod?: "TUNAI" | "KREDIT" | string | null;
   totalAmount: number;
   subtotal?: number;
   discountAmount?: number;
@@ -143,15 +187,38 @@ export interface BackendInvoice {
   notes?: string | null;
 }
 
+export interface BackendReceiptAllocation {
+  id?: number | null;
+  allocationId?: number | null;
+  receiptId: number;
+  invoiceId: number;
+  invoiceNumber?: string | null;
+  allocatedAmount?: number;
+  amount?: number;
+  createdAt?: string | null;
+}
+
 export interface BackendCashReceipt {
   receiptId: number;
   receiptNumber: string;
   customerId: number;
   customerName?: string;
+  receiptDate?: string | null;
   receivedAt: string;
   totalAmount: number;
   paymentMethod: string;
+  status?: string;
   bankReferenceNumber?: string | null;
+  allocations?: BackendReceiptAllocation[];
+}
+
+export interface InstallmentHistoryItem {
+  id: string;
+  installmentNumber: number;
+  installmentLabel: string;
+  dateLabel: string;
+  amount: number;
+  receiptNumber: string;
 }
 
 export interface BackendArAgingReport {
@@ -188,6 +255,10 @@ export interface BackendArAgingReport {
 }
 
 export const pendapatanApi = {
+  products: () =>
+    request<{ items: BackendProduct[]; total: number }>("products"),
+  warehouses: () =>
+    request<{ items: BackendWarehouse[]; total: number }>("warehouses"),
   customers: () =>
     request<{ items: BackendCustomer[]; total: number }>("customers?limit=100"),
   salesOrders: () =>
@@ -199,7 +270,10 @@ export const pendapatanApi = {
   createSalesOrder: (body: {
     customerId: number;
     orderChannel: "DIRECT";
-    items: Array<{ productId: number; quantity: number; unitPrice: number }>;
+    warehouseId?: string;
+    warehouseName?: string;
+    paymentMethod?: "TUNAI" | "KREDIT";
+    items: Array<{ productId: number; quantity: number; unitPrice?: number }>;
   }) =>
     request<BackendSalesOrder>("sales-orders", {
       method: "POST",
@@ -260,6 +334,10 @@ export const pendapatanApi = {
     request<{ items: BackendCashReceipt[]; total: number }>(
       "cash-receipts?limit=100",
     ),
+  cashReceiptsByInvoice: (invoiceId: number) =>
+    request<{ items: BackendCashReceipt[]; total: number }>(
+      `cash-receipts?invoiceId=${encodeURIComponent(String(invoiceId))}&limit=100`,
+    ),
   createCashReceipt: (body: {
     customerId: number;
     paymentMethod: "BANK_TRANSFER" | "VIRTUAL_ACCOUNT" | "GIRO" | "CHEQUE" | "CASH";
@@ -296,6 +374,66 @@ export function formatIndoDate(isoOrDate: string | null | undefined): string {
     month: "short",
     year: "numeric",
   }).format(date);
+}
+
+export function mapProduct(p: BackendProduct): RevenueProductOption {
+  return {
+    id: Number(p.productId),
+    sku: p.sku,
+    name: p.productName,
+    packSpec: p.packSpec || "",
+    unit: p.unit || "karton",
+    hpp: minorToRupiah(p.hppMinor ?? p.unitCostMinor),
+    unitPrice: minorToRupiah(p.sellingPriceMinor ?? p.unitPriceMinor),
+    availableStock: Number(p.qtyAvailable ?? 0),
+  };
+}
+
+export function mapWarehouse(w: BackendWarehouse): RevenueWarehouseOption {
+  return {
+    id: String(w.warehouseId),
+    code: w.warehouseCode,
+    name: w.warehouseName,
+    region: w.region || "Indonesia",
+  };
+}
+
+export function mapReceiptsToInstallmentHistory(
+  receipts: BackendCashReceipt[],
+  invoiceId: number,
+): InstallmentHistoryItem[] {
+  const validRows = receipts
+    .filter((r) => (r.status ?? "VALIDATED") !== "CANCELLED")
+    .map((r) => {
+      const alloc = (r.allocations ?? []).find(
+        (a) => Number(a.invoiceId) === Number(invoiceId),
+      );
+      const amountMinor = alloc
+        ? Number(alloc.allocatedAmount ?? alloc.amount ?? 0)
+        : Number(r.totalAmount ?? 0);
+      const rawDate = r.receiptDate || r.receivedAt;
+      const sortKey = Date.parse(rawDate || "") || r.receiptId;
+      return {
+        receipt: r,
+        amountMinor,
+        rawDate,
+        sortKey,
+      };
+    })
+    .filter((entry) => entry.amountMinor > 0)
+    .sort(
+      (a, b) =>
+        a.sortKey - b.sortKey || a.receipt.receiptId - b.receipt.receiptId,
+    );
+
+  return validRows.map((entry, idx) => ({
+    id: `${entry.receipt.receiptId}-${invoiceId}-${idx}`,
+    installmentNumber: idx + 1,
+    installmentLabel: `${idx + 1}/3`,
+    dateLabel: formatIndoDate(entry.rawDate),
+    amount: minorToRupiah(entry.amountMinor),
+    receiptNumber: entry.receipt.receiptNumber,
+  }));
 }
 
 export function mapCustomer(c: BackendCustomer): CustomerRecord {
@@ -347,16 +485,28 @@ export interface MappedSalesOrder extends SalesOrderItem {
   soId: number;
   version: number;
   backendStatus: string;
+  paymentMethod: "TUNAI" | "KREDIT";
 }
 
 export function mapSalesOrder(so: BackendSalesOrder): MappedSalesOrder {
   const status = mapOrderStatus(so);
-  const itemCount = so.items?.length ?? 0;
+  const items = so.items ?? [];
+  const itemCount = items.length;
+  const paymentMethod = so.paymentMethod === "TUNAI" ? "TUNAI" : "KREDIT";
+  const formattedLines = items
+    .map((item) => {
+      const label = item.productName || `Produk #${item.productId}`;
+      const unit = item.unit || "karton";
+      return `${label} (${item.quantity} ${unit})`;
+    })
+    .join(", ");
+
   return {
     id: String(so.soId),
     soId: so.soId,
     version: so.version ?? 1,
     backendStatus: so.orderStatus,
+    paymentMethod,
     createdByUserId: so.createdByUserId || so.createdBy,
     number: so.soNumber,
     customerId: String(so.customerId),
@@ -365,17 +515,17 @@ export function mapSalesOrder(so: BackendSalesOrder): MappedSalesOrder {
     amount: minorToRupiah(so.totalAmount),
     status,
     actionLabel: actionLabelForStatus(status),
-    warehouse: "Gudang Jadi Cimahi",
+    warehouse: so.warehouseName || "Gudang Jadi Cimahi",
     itemsSummary:
-      itemCount > 0
-        ? `${itemCount} baris produk (total ${so.items?.reduce((s, i) => s + i.quantity, 0) ?? 0} unit)`
-        : `Sales Order ${so.soNumber}`,
+      itemCount > 0 ? formattedLines : `Sales Order ${so.soNumber}`,
     creditNote:
-      so.creditStatus === "APPROVED"
-        ? "Kredit disetujui."
-        : so.creditStatus === "REJECTED"
-          ? "Kredit ditolak."
-          : "Menunggu tinjauan kredit.",
+      paymentMethod === "TUNAI"
+        ? "Pembayaran Tunai (langsung diakui tanpa persetujuan kredit)."
+        : so.creditStatus === "APPROVED"
+          ? "Kredit disetujui."
+          : so.creditStatus === "REJECTED"
+            ? "Kredit ditolak."
+            : "Menunggu tinjauan kredit.",
     stockNote:
       status === "Siap dikirim" || status === "Dikirim"
         ? "Stok terverifikasi dan siap diproses."
