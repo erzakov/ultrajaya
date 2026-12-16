@@ -163,6 +163,18 @@ export const DUTY_CATALOG = [
     roles: [...FIN, ...MAN],
   },
   {
+    key: "journals:read",
+    cycle: "produksi",
+    label: "Lihat jurnal produksi",
+    roles: [...OPS, ...FIN, ...MAN],
+  },
+  {
+    key: "journals:post",
+    cycle: "produksi",
+    label: "Posting jurnal produksi",
+    roles: FIN,
+  },
+  {
     key: "cycle:read",
     cycle: "penggajian",
     label: "Lihat siklus penggajian",

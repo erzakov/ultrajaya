@@ -1,12 +1,7 @@
 import { requireUser } from "@/lib/auth/session";
 import { ReportsPage } from "@/features/reports/overview/page";
 
-export default async function Page({
-  searchParams,
-}: {
-  searchParams: Promise<{ tab?: string }>;
-}) {
+export default async function Page() {
   const user = await requireUser("/reports");
-  const { tab } = await searchParams;
-  return <ReportsPage user={user} initialTab={tab} />;
+  return <ReportsPage user={user} />;
 }
