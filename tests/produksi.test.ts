@@ -1,121 +1,119 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  INITIAL_BATCHES,
-  INITIAL_MRP_SUMMARY,
-  INITIAL_PRODUCTION_ORDERS,
-  INITIAL_PRODUCTION_TASKS,
-  PRODUCT_CATALOG,
   PRODUKSI_TABS,
-  buildSummaryDataset,
   computeBatchTotalCost,
   computeBatchUnitHpp,
+  mapMrpRequirementFromApi,
+  mapProductionBatchFromApi,
+  mapProductionOrderFromApi,
 } from "../src/features/cycles/produksi/data";
 
-test("produksi tabs are in exact order: Ringkasan, Perencanaan, Batch Produksi, Gudang & HPP", () => {
+test("production tabs retain their established order and labels", () => {
   assert.deepEqual(
-    PRODUKSI_TABS.map((t) => t.key),
+    PRODUKSI_TABS.map((tab) => tab.key),
     ["ringkasan", "perencanaan", "batch", "gudang-hpp"],
   );
   assert.deepEqual(
-    PRODUKSI_TABS.map((t) => t.label),
+    PRODUKSI_TABS.map((tab) => tab.label),
     ["Ringkasan", "Perencanaan", "Batch Produksi", "Gudang & HPP"],
   );
   assert.equal(PRODUKSI_TABS[0].bannerTitle, "Ringkasan Produksi");
 });
 
-test("summary chart totals match point sums for every period and product filter", () => {
-  const periods = ["30d", "7d", "90d"] as const;
-  const products = [
-    "ALL",
-    ...PRODUCT_CATALOG.map((p) => p.id),
-  ] as const;
+test("production order mapper uses API fields and safe defaults only", () => {
+  const order = mapProductionOrderFromApi({
+    id_order: "PRD-LIVE-001",
+    target_quantity: 123,
+    tanggal_order: "2026-12-01",
+    status_order: "Siap dirilis",
+    rencana_produksi: {
+      production_line: "Lini API",
+      bom: {
+        products: {
+          product_id: "PRD-FC1L",
+          product_name: "Ultra Milk Full Cream 1L",
+        },
+        detail_bom: [
+          {
+            id_detail_bom: 81,
+            jumlah_kebutuhan: 2,
+            satuan: "L",
+            bahan: {
+              bahan_id: 17,
+              kode_bahan: "RM-LIVE-17",
+              nama_bahan: "Bahan API",
+              stok_saat_ini: 40,
+            },
+          },
+        ],
+      },
+    },
+  });
 
-  for (const period of periods) {
-    for (const product of products) {
-      const ds = buildSummaryDataset(period, product);
-      assert.equal(ds.unit, "karton");
-      assert.equal(ds.points.length, 4);
-      const sumTarget = ds.points.reduce((acc, p) => acc + p.targetKarton, 0);
-      const sumActual = ds.points.reduce((acc, p) => acc + p.actualKarton, 0);
-      assert.equal(ds.targetTotal, sumTarget);
-      assert.equal(ds.actualTotal, sumActual);
-      assert.ok(ds.yMax >= Math.max(sumTarget / 4, 100));
-    }
-
-    // All products total equals sum of individual product totals
-    const allDs = buildSummaryDataset(period, "ALL");
-    const prodSumTarget = PRODUCT_CATALOG.reduce(
-      (acc, p) => acc + buildSummaryDataset(period, p.id).targetTotal,
-      0,
-    );
-    const prodSumActual = PRODUCT_CATALOG.reduce(
-      (acc, p) => acc + buildSummaryDataset(period, p.id).actualTotal,
-      0,
-    );
-    assert.equal(allDs.targetTotal, prodSumTarget);
-    assert.equal(allDs.actualTotal, prodSumActual);
-  }
+  assert.ok(order);
+  assert.equal(order.plannedQty, 123);
+  assert.equal(order.status, "Siap dirilis");
+  assert.equal(order.productionLine, "Lini API");
+  assert.equal(order.materials[0].materialId, "17");
+  assert.equal(order.materials[0].code, "RM-LIVE-17");
+  assert.equal(order.materials[0].requiredQty, 246);
+  assert.equal(order.mpsCode, "-");
+  assert.equal(order.warehouseName, "-");
 });
 
-test("planning orders and MRP summary highlight material shortages accurately", () => {
-  const shortOrders = INITIAL_PRODUCTION_ORDERS.filter(
-    (o) => o.status === "Kekurangan bahan",
-  );
-  assert.ok(shortOrders.length >= 2);
-  for (const ord of shortOrders) {
-    assert.ok(ord.materials.some((m) => m.shortQty > 0));
-  }
+test("MRP mapper reads backend values and derives shortage", () => {
+  const mrp = mapMrpRequirementFromApi({
+    id_bahan: "material-live-1",
+    code: "RM-LIVE-1",
+    nama_bahan: "Bahan Live",
+    total_kebutuhan: 100,
+    stok_tersedia: 65,
+    satuan: "L",
+  });
 
-  const shortMaterials = INITIAL_MRP_SUMMARY.filter((m) => m.shortageQty > 0);
-  assert.ok(shortMaterials.length >= 2);
-  for (const mat of shortMaterials) {
-    assert.equal(mat.shortageQty, mat.requiredTotal - mat.availableStock);
-    assert.ok(mat.affectedOrderNumbers.length > 0);
-  }
+  assert.equal(mrp.materialId, "material-live-1");
+  assert.equal(mrp.requiredTotal, 100);
+  assert.equal(mrp.availableStock, 65);
+  assert.equal(mrp.shortageQty, 35);
+  assert.equal(mrp.unit, "L");
 });
 
-test("batches cover Dalam Proses, Menunggu QC, Ditahan, and Dirilis QC with 3-step timelines", () => {
-  const statuses = new Set(INITIAL_BATCHES.map((b) => b.status));
-  assert.ok(statuses.has("Dalam Proses"));
-  assert.ok(statuses.has("Menunggu QC"));
-  assert.ok(statuses.has("Ditahan"));
-  assert.ok(statuses.has("Dirilis QC"));
+test("batch mapper does not reuse fixture values for absent API fields", () => {
+  const batch = mapProductionBatchFromApi({
+    id_batch: "batch-live-1",
+    batch_number: "BATCH-LIVE-1",
+    id_order: "PRD-LIVE-001",
+    product_id: "PRD-FC1L",
+    product_name: "Ultra Milk Full Cream 1L",
+    status_batch: "Menunggu QC",
+    actual_quantity: null,
+  });
 
-  for (const batch of INITIAL_BATCHES) {
-    assert.deepEqual(
-      batch.timeline.map((s) => s.title),
-      [
-        "Inspeksi & Persiapan Bahan",
-        "UHT & Pengemasan",
-        "Uji Batch & Rilis QC",
-      ],
-    );
-    if (batch.status === "Ditahan") {
-      assert.ok(batch.holdReason && batch.holdReason.length > 10);
-      assert.equal(batch.qcReleaseState, "Ditahan");
-      assert.equal(batch.storageState, "Karantina QC");
-    }
-    const totalCost = computeBatchTotalCost(batch);
-    assert.equal(
-      totalCost,
-      batch.materialCost + batch.laborCost + batch.overheadCost,
-    );
-    assert.equal(
-      computeBatchUnitHpp(batch),
-      Math.round(totalCost / batch.actualQty),
-    );
-  }
+  assert.ok(batch);
+  assert.equal(batch.actualQty, 0);
+  assert.equal(batch.status, "Menunggu QC");
+  assert.equal(batch.dateLabel, "-");
+  assert.equal(batch.timeline.length, 0);
+  assert.equal(batch.uhtTempCelsius, "-");
+  assert.equal(computeBatchUnitHpp(batch), 0);
 });
 
-test("task queue references resolve to valid orders or batches", () => {
-  const orderNums = new Set(INITIAL_PRODUCTION_ORDERS.map((o) => o.number));
-  const batchNums = new Set(INITIAL_BATCHES.map((b) => b.batchNumber));
-  for (const task of INITIAL_PRODUCTION_TASKS) {
-    if (task.referenceType === "order") {
-      assert.ok(orderNums.has(task.reference), `Missing order ${task.reference}`);
-    } else {
-      assert.ok(batchNums.has(task.reference), `Missing batch ${task.reference}`);
-    }
-  }
+test("batch cost calculations use mapped API values", () => {
+  const batch = mapProductionBatchFromApi({
+    id_batch: "batch-live-2",
+    batch_number: "BATCH-LIVE-2",
+    product_id: "PRD-FC1L",
+    product_name: "Ultra Milk Full Cream 1L",
+    actual_quantity: 5,
+    biaya_produksi: {
+      biaya_bahan_baku: 900,
+      biaya_tkl: 200,
+      biaya_bop: 100,
+    },
+  });
+
+  assert.ok(batch);
+  assert.equal(computeBatchTotalCost(batch), 1200);
+  assert.equal(computeBatchUnitHpp(batch), 240);
 });

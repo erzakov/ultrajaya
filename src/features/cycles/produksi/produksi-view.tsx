@@ -6,9 +6,6 @@ import type { User } from "@/shared/contracts/auth";
 import { can, canViewCycle } from "@/lib/auth/permissions";
 import foundationStyles from "@/components/foundation.module.css";
 import {
-  INITIAL_BATCHES,
-  INITIAL_MRP_SUMMARY,
-  INITIAL_PRODUCTION_ORDERS,
   PRODUCT_CATALOG,
   PRODUKSI_TABS,
   computeBatchTotalCost,
@@ -190,16 +187,74 @@ function localDateValue(): string {
   return `${year}-${month}-${day}`;
 }
 
+
 function parseProductionDate(label: string): Date | null {
   if (!label || label === "-") return null;
+
+  // Format tanggal biasa, misalnya "16 Des 2026".
   const parsed = new Date(label);
   if (!Number.isNaN(parsed.getTime())) return parsed;
-  const match = label.match(/^(\d{1,2})\s+([A-Za-z\u00C0-\u024F]+)\s+(\d{4})$/);
-  if (!match) return null;
-  const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, mei: 4, may: 4, jun: 5, jul: 6, agu: 7, aug: 7, sep: 8, okt: 9, oct: 9, nov: 10, des: 11, dec: 11 };
-  const month = months[match[2].slice(0, 3).toLowerCase()];
+
+  const months: Record<string, number> = {
+    jan: 0, feb: 1, mar: 2, apr: 3,
+    mei: 4, may: 4, jun: 5, jul: 6,
+    agu: 7, aug: 7, sep: 8, okt: 9,
+    oct: 9, nov: 10, des: 11, dec: 11,
+  };
+
+  // Format periode rencana, misalnya "Des 2026 W2".
+  const periodMatch = label.match(
+    /^([A-Za-z\u00C0-\u024F]+)\s+(\d{4})\s+W(\d{1,2})$/i,
+  );
+
+  if (periodMatch) {
+    const month = months[periodMatch[1].slice(0, 3).toLowerCase()];
+    const year = Number(periodMatch[2]);
+    const week = Number(periodMatch[3]);
+
+    if (
+      month === undefined ||
+      week < 1 ||
+      week > 5
+    ) {
+      return null;
+    }
+
+    // Gunakan hari ke-4, ke-11, ke-18, dan seterusnya
+    // sebagai tanggal representatif tiap pekan dalam bulan.
+    const day = (week - 1) * 7 + 4;
+    const date = new Date(year, month, day);
+
+    // Jangan menerima tanggal yang bergeser ke bulan berikutnya.
+    if (date.getMonth() !== month) return null;
+
+    return date;
+  }
+
+  // Format tanggal seperti "16 Nov 2026".
+  const dateMatch = label.match(
+    /^(\d{1,2})\s+([A-Za-z\u00C0-\u024F]+)\s+(\d{4})$/,
+  );
+
+  if (!dateMatch) return null;
+
+  const month = months[dateMatch[2].slice(0, 3).toLowerCase()];
   if (month === undefined) return null;
-  return new Date(Number(match[3]), month, Number(match[1]));
+
+  const date = new Date(
+    Number(dateMatch[3]),
+    month,
+    Number(dateMatch[1]),
+  );
+
+  if (
+    date.getMonth() !== month ||
+    date.getDate() !== Number(dateMatch[1])
+  ) {
+    return null;
+  }
+
+  return date;
 }
 
 function buildLiveSummaryDataset(
@@ -209,38 +264,96 @@ function buildLiveSummaryDataset(
   batches: ProductionBatchRecord[],
 ): SummarySeriesDataset {
   const periodDays = period === "7d" ? 7 : period === "30d" ? 30 : 90;
-  const periodLabel = period === "7d" ? "7 hari terakhir" : period === "30d" ? "30 hari terakhir" : "90 hari terakhir";
-  const productLabel = product === "ALL"
-    ? "Semua produk"
-    : PRODUCT_CATALOG.find((entry) => entry.id === product)?.shortName ?? product;
-  const labels = period === "7d"
-    ? ["Periode 1", "Periode 2", "Periode 3", "Periode 4"]
-    : period === "30d"
-      ? ["Pekan 1", "Pekan 2", "Pekan 3", "Pekan 4"]
-      : ["Rentang 1", "Rentang 2", "Rentang 3", "Rentang 4"];
-  const points = labels.map((label) => ({ label, targetKarton: 0, actualKarton: 0 }));
+  const periodLabel =
+    period === "7d"
+      ? "7 hari terakhir"
+      : period === "30d"
+        ? "30 hari terakhir"
+        : "90 hari terakhir";
+
+  const productLabel =
+    product === "ALL"
+      ? "Semua produk"
+      : PRODUCT_CATALOG.find((entry) => entry.id === product)?.shortName ??
+        product;
+
+  const labels =
+    period === "7d"
+      ? ["Periode 1", "Periode 2", "Periode 3", "Periode 4"]
+      : period === "30d"
+        ? ["Pekan 1", "Pekan 2", "Pekan 3", "Pekan 4"]
+        : ["Rentang 1", "Rentang 2", "Rentang 3", "Rentang 4"];
+
+  const points = labels.map((label) => ({
+    label,
+    targetKarton: 0,
+    actualKarton: 0,
+  }));
+
   const now = new Date();
-  const start = new Date(now.getTime() - periodDays * 24 * 60 * 60 * 1000);
+  const start = new Date(
+    now.getTime() - periodDays * 24 * 60 * 60 * 1000,
+  );
+
   const bucketFor = (label: string): number | null => {
     const date = parseProductionDate(label);
+
     if (!date || date < start || date > now) return null;
-    return Math.min(3, Math.floor(((date.getTime() - start.getTime()) / (periodDays * 24 * 60 * 60 * 1000)) * 4));
+
+    const elapsed =
+      (date.getTime() - start.getTime()) /
+      (periodDays * 24 * 60 * 60 * 1000);
+
+    return Math.min(3, Math.floor(elapsed * 4));
   };
+
+  // TARGET: jumlah target dari Production Order.
   for (const order of orders) {
     if (product !== "ALL" && order.productId !== product) continue;
+
     const bucket = bucketFor(order.scheduleDateLabel);
-    if (bucket !== null) points[bucket].targetKarton += order.plannedQty;
+
+    if (bucket !== null) {
+      points[bucket].targetKarton += order.plannedQty;
+    }
   }
+
+  // REALISASI: jumlah aktual dari Batch Produksi.
   for (const batch of batches) {
     if (product !== "ALL" && batch.productId !== product) continue;
+
     const bucket = bucketFor(batch.dateLabel);
-    if (bucket !== null) points[bucket].actualKarton += batch.actualQty;
+
+    if (bucket !== null) {
+      points[bucket].actualKarton += batch.actualQty;
+    }
   }
-  const targetTotal = points.reduce((sum, point) => sum + point.targetKarton, 0);
-  const actualTotal = points.reduce((sum, point) => sum + point.actualKarton, 0);
-  const maxValue = Math.max(100, ...points.flatMap((point) => [point.targetKarton, point.actualKarton]));
-  const step = Math.max(1, Math.ceil(maxValue / 4 / 100) * 100);
+
+  const targetTotal = points.reduce(
+    (sum, point) => sum + point.targetKarton,
+    0,
+  );
+
+  const actualTotal = points.reduce(
+    (sum, point) => sum + point.actualKarton,
+    0,
+  );
+
+  const maxValue = Math.max(
+    100,
+    ...points.flatMap((point) => [
+      point.targetKarton,
+      point.actualKarton,
+    ]),
+  );
+
+  const step = Math.max(
+    1,
+    Math.ceil(maxValue / 4 / 100) * 100,
+  );
+
   const yMax = step * 4;
+
   return {
     period,
     periodLabel,
@@ -407,7 +520,7 @@ export function ProduksiView({
       );
 
     setOrders(mappedOrders);
-    setOrdersUsingFallback(false);
+    setOrdersError("");
 
     window.alert(`PRD ${orderId} berhasil dibuat.`);
   } catch (error) {
@@ -428,12 +541,16 @@ export function ProduksiView({
     useState<ProductFilterOption>("ALL");
 
   // Shared domain records across all 4 tabs
-  const [orders, setOrders] = useState<ProductionOrderRecord[]>(() => [...INITIAL_PRODUCTION_ORDERS]);
-  const [ordersUsingFallback, setOrdersUsingFallback] = useState(true);
+  const [orders, setOrders] = useState<ProductionOrderRecord[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
   useEffect(() => {
     let cancelled = false;
 
     async function fetchProductionOrders() {
+      setOrdersLoading(true);
+      setOrdersError("");
+
       try {
         const response = await fetch("/api/backend/produksi/orders", {
           method: "GET",
@@ -462,11 +579,20 @@ export function ProduksiView({
 
         if (!cancelled) {
           setOrders(mappedOrders);
-          setOrdersUsingFallback(false);
+          setOrdersError("");
         }
       } catch (error) {
         console.error("Fetch Production Orders Error:", error);
-        if (!cancelled) setOrdersUsingFallback(true);
+        if (!cancelled) {
+          setOrders([]);
+          setOrdersError(
+            error instanceof Error
+              ? error.message
+              : "Gagal mengambil Order Produksi.",
+          );
+        }
+      } finally {
+        if (!cancelled) setOrdersLoading(false);
       }
     }
 
@@ -552,12 +678,16 @@ useEffect(() => {
 }, [fetchRencanaProduksi]);
 
 
-  const [mrpItems, setMrpItems] = useState<MrpRequirementItem[]>(() => [...INITIAL_MRP_SUMMARY]);
-  const [mrpUsingFallback, setMrpUsingFallback] = useState(true);
+  const [mrpItems, setMrpItems] = useState<MrpRequirementItem[]>([]);
+  const [mrpLoading, setMrpLoading] = useState(true);
+  const [mrpError, setMrpError] = useState("");
   useEffect(() => {
     let cancelled = false;
 
     async function fetchMrpSummary() {
+      setMrpLoading(true);
+      setMrpError("");
+
       try {
         const response = await fetch("/api/backend/produksi/mrp", {
           method: "GET",
@@ -577,11 +707,20 @@ useEffect(() => {
         const mappedItems = result.data.map(mapMrpRequirementFromApi);
         if (!cancelled) {
           setMrpItems(mappedItems);
-          setMrpUsingFallback(false);
+          setMrpError("");
         }
       } catch (error) {
         console.error("Fetch Production MRP Error:", error);
-        if (!cancelled) setMrpUsingFallback(true);
+        if (!cancelled) {
+          setMrpItems([]);
+          setMrpError(
+            error instanceof Error
+              ? error.message
+              : "Gagal mengambil ringkasan MRP.",
+          );
+        }
+      } finally {
+        if (!cancelled) setMrpLoading(false);
       }
     }
 
@@ -591,12 +730,16 @@ useEffect(() => {
     };
   }, []);
 
-  const [batches, setBatches] = useState<ProductionBatchRecord[]>(() => [...INITIAL_BATCHES]);
-  const [batchesUsingFallback, setBatchesUsingFallback] = useState(true);
+  const [batches, setBatches] = useState<ProductionBatchRecord[]>([]);
+  const [batchesLoading, setBatchesLoading] = useState(true);
+  const [batchesError, setBatchesError] = useState("");
   useEffect(() => {
     let cancelled = false;
 
     async function fetchProductionBatches() {
+      setBatchesLoading(true);
+      setBatchesError("");
+
       try {
         const response = await fetch("/api/backend/produksi/batches", {
           method: "GET",
@@ -611,8 +754,6 @@ useEffect(() => {
         }
 
         const result = await response.json();
-
-console.log("Response Batch Produksi dari BE:", result);
 
 if (!Array.isArray(result.data)) {
   throw new Error("Format response Batch Produksi dari BE tidak valid.");
@@ -633,15 +774,22 @@ const mappedBatches = result.data
       batch !== null,
   );
 
-console.log("Hasil mapping Batch Produksi:", mappedBatches);
-
         if (!cancelled) {
           setBatches(mappedBatches);
-          setBatchesUsingFallback(false);
+          setBatchesError("");
         }
       } catch (error) {
         console.error("Fetch Production Batches Error:", error);
-        if (!cancelled) setBatchesUsingFallback(true);
+        if (!cancelled) {
+          setBatches([]);
+          setBatchesError(
+            error instanceof Error
+              ? error.message
+              : "Gagal mengambil Batch Produksi.",
+          );
+        }
+      } finally {
+        if (!cancelled) setBatchesLoading(false);
       }
     }
 
@@ -741,9 +889,10 @@ async function submitOrderBahan(event: FormEvent<HTMLFormElement>) {
 
   if (!canCreateOrderBahan) return;
 
-  if (mrpUsingFallback || selectableMrpItems.length === 0) {
+  if (mrpLoading || mrpError || selectableMrpItems.length === 0) {
     setOrderBahanSubmitError(
-      "Data bahan MRP dari backend belum tersedia. Permintaan belum dapat dikirim."
+      mrpError ||
+        "Data bahan MRP dari backend belum tersedia. Permintaan belum dapat dikirim.",
     );
     return;
   }
@@ -1185,11 +1334,25 @@ if (!releasedOrder?.linked_batch_number) {
               .map(mapProductionBatchFromApi)
               .filter((batch: ProductionBatchRecord | null): batch is ProductionBatchRecord => batch !== null);
             setBatches(mappedBatches);
-            setBatchesUsingFallback(false);
+            setBatchesError("");
+          } else {
+            setBatches([]);
+            setBatchesError("Format response Batch Produksi dari BE tidak valid.");
           }
+        } else {
+          setBatches([]);
+          setBatchesError(
+            `Gagal mengambil Batch Produksi: HTTP ${batchResponse.status}`,
+          );
         }
       } catch (refreshError) {
         console.error("Refresh batches after order release failed:", refreshError);
+        setBatches([]);
+        setBatchesError(
+          refreshError instanceof Error
+            ? refreshError.message
+            : "Gagal mengambil Batch Produksi.",
+        );
       }
 
       window.alert(
@@ -1881,11 +2044,6 @@ if (!releasedOrder?.linked_batch_number) {
         aria-labelledby={`produksi-tab-${activeTab}`}
         className={styles.page}
       >
-        {/* {(ordersUsingFallback || mrpUsingFallback || batchesUsingFallback || orders.some((entry) => entry.isDemoFallback) || mrpItems.some((entry) => entry.isDemoFallback) || batches.some((entry) => entry.isDemoFallback)) && (
-          // <div className={styles.drawerNotice} role="status">
-          //   Data contoh sementara sedang digunakan untuk modul yang belum berhasil dimuat dari backend. Data ini bukan data transaksi aktual.
-          // </div>
-        )} */}
         {/* ================= TAB 1: RINGKASAN ================= */}
         {activeTab === "ringkasan" && (
           <>
@@ -1936,6 +2094,22 @@ if (!releasedOrder?.linked_batch_number) {
                 </div>
               </div>
             </div>
+
+            {(ordersLoading || batchesLoading) && (
+              <p className={styles.emptyRow} role="status" aria-live="polite">
+                Memuat data produksi dari backend...
+              </p>
+            )}
+            {ordersError && (
+              <p className={styles.orderBahanError} role="alert">
+                {ordersError}
+              </p>
+            )}
+            {batchesError && (
+              <p className={styles.orderBahanError} role="alert">
+                {batchesError}
+              </p>
+            )}
 
             <div className={styles.kpiGrid}>
               <article className={styles.kpiCard}>
@@ -2011,7 +2185,13 @@ if (!releasedOrder?.linked_batch_number) {
                 </div>
                 {summaryFollowUps.length === 0 ? (
                   <p className={styles.emptyRow}>
-                    Seluruh order dan batch produksi telah ditindaklanjuti.
+                    {ordersLoading || batchesLoading
+                      ? "Memuat order dan batch produksi..."
+                      : ordersError || batchesError
+                        ? "Data tindak lanjut tidak tersedia karena data produksi gagal dimuat."
+                        : orders.length === 0 && batches.length === 0
+                          ? "Belum ada data order atau batch produksi."
+                          : "Seluruh order dan batch produksi telah ditindaklanjuti."}
                   </p>
                 ) : (
                   <ul className={styles.followUpList}>
@@ -2517,7 +2697,13 @@ if (!releasedOrder?.linked_batch_number) {
                       {filteredOrders.length === 0 ? (
                         <tr>
                           <td colSpan={7} className={styles.emptyRow}>
-                            Tidak ada Order Produksi yang cocok dengan filter.
+                            {ordersLoading
+                              ? "Memuat Order Produksi..."
+                              : ordersError
+                                ? "Order Produksi gagal dimuat dari backend."
+                                : orders.length === 0
+                                  ? "Belum ada data Order Produksi."
+                                  : "Tidak ada Order Produksi yang cocok dengan filter."}
                           </td>
                         </tr>
                       ) : (
@@ -2613,7 +2799,13 @@ if (!releasedOrder?.linked_batch_number) {
                       {filteredOrders.length === 0 ? (
                         <tr>
                           <td colSpan={8} className={styles.emptyRow}>
-                            Tidak ada jadwal MPS yang cocok dengan pencarian.
+                            {ordersLoading
+                              ? "Memuat jadwal MPS..."
+                              : ordersError
+                                ? "Jadwal MPS gagal dimuat dari backend."
+                                : orders.length === 0
+                                  ? "Belum ada data jadwal MPS."
+                                  : "Tidak ada jadwal MPS yang cocok dengan pencarian."}
                           </td>
                         </tr>
                       ) : (
@@ -2682,7 +2874,17 @@ if (!releasedOrder?.linked_batch_number) {
                       </tr>
                     </thead>
                     <tbody>
-                      {mrpItems.map((item) => {
+                        {mrpItems.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className={styles.emptyRow}>
+                              {mrpLoading
+                                ? "Memuat ringkasan MRP..."
+                                : mrpError
+                                  ? "Ringkasan MRP gagal dimuat dari backend."
+                                  : "Belum ada data kebutuhan bahan MRP."}
+                            </td>
+                          </tr>
+                        ) : mrpItems.map((item) => {
                         const primaryOrderNo = item.affectedOrderNumbers[0];
                         return (
                           <tr key={item.id}>
@@ -2786,7 +2988,7 @@ if (!releasedOrder?.linked_batch_number) {
                   <span className={styles.unitBadge}>{orderBahanTotal} permintaan</span>
                 </div>
                 {canCreateOrderBahan && (
-                  <button type="button" className={styles.primaryButton} disabled={mrpUsingFallback || selectableMrpItems.length === 0} title={mrpUsingFallback ? "Menunggu data bahan dari backend MRP" : undefined} onClick={() => { setOrderBahanSubmitError(""); setOrderBahanFormOpen((open) => !open); }}>
+                  <button type="button" className={styles.primaryButton} disabled={mrpLoading || Boolean(mrpError) || selectableMrpItems.length === 0} title={mrpLoading ? "Memuat data bahan dari backend MRP" : mrpError || undefined} onClick={() => { setOrderBahanSubmitError(""); setOrderBahanFormOpen((open) => !open); }}>
                     {orderBahanFormOpen ? "Tutup Form" : "Buat Order Bahan"}
                   </button>
                 )}
@@ -2816,7 +3018,7 @@ if (!releasedOrder?.linked_batch_number) {
                       <strong>Rincian Bahan</strong>
                       <button type="button" className={styles.secondaryButton} onClick={() => setOrderBahanForm((current) => ({ ...current, details: [...current.details, { bahan_id: "", jumlah: "", satuan: "kg" }] }))}>Tambah Bahan</button>
                     </div>
-                    {(mrpUsingFallback || selectableMrpItems.length === 0) && <p className={styles.orderBahanError}>Data bahan MRP dari backend belum tersedia. Pembuatan dinonaktifkan agar ID bahan contoh tidak terkirim.</p>}
+                    {(mrpLoading || mrpError || selectableMrpItems.length === 0) && <p className={styles.orderBahanError} role={mrpError ? "alert" : "status"}>{mrpError || (mrpLoading ? "Memuat data bahan MRP dari backend..." : "Data bahan MRP dari backend belum tersedia. Pembuatan dinonaktifkan sampai data tersedia.")}</p>}
                     <div className={styles.orderBahanDetailList}>
                       {orderBahanForm.details.map((detail, index) => {
                         const selectedMaterial = mrpItems.find((material) => material.materialId === detail.bahan_id);
@@ -2843,7 +3045,7 @@ if (!releasedOrder?.linked_batch_number) {
                     {orderBahanSubmitError && <p className={styles.orderBahanError} role="alert">{orderBahanSubmitError}</p>}
                     <div className={styles.drawerActions}>
                       <button type="button" className={styles.secondaryButton} onClick={() => setOrderBahanFormOpen(false)}>Batal</button>
-                      <button type="submit" className={styles.primaryButton} disabled={orderBahanSubmitting || mrpUsingFallback || selectableMrpItems.length === 0}>{orderBahanSubmitting ? "Menyimpan..." : "Kirim Permintaan"}</button>
+                      <button type="submit" className={styles.primaryButton} disabled={orderBahanSubmitting || mrpLoading || Boolean(mrpError) || selectableMrpItems.length === 0}>{orderBahanSubmitting ? "Menyimpan..." : "Kirim Permintaan"}</button>
                     </div>
                   </div>
                 </form>
@@ -3045,8 +3247,13 @@ if (!releasedOrder?.linked_batch_number) {
                     {filteredBatches.length === 0 ? (
                       <tr>
                         <td colSpan={6} className={styles.emptyRow}>
-                          Tidak ada batch produksi yang cocok dengan pencarian
-                          atau filter.
+                          {batchesLoading
+                            ? "Memuat Batch Produksi..."
+                            : batchesError
+                              ? "Batch Produksi gagal dimuat dari backend."
+                              : batches.length === 0
+                                ? "Belum ada data Batch Produksi."
+                                : "Tidak ada batch produksi yang cocok dengan pencarian atau filter."}
                         </td>
                       </tr>
                     ) : (
