@@ -104,44 +104,61 @@ export function CreateOrderDrawer({
   customers: CustomerRecord[];
   onCreateOrder: (input: {
     customerId: string;
-    itemsSummary: string;
-    amount: number;
+    productId: number;
+    quantity: number;
+    unitPrice: number;
     warehouse: string;
-  }) => void;
+  }) => Promise<void>;
 }) {
   const canCreate = can(user, "sales_orders:write");
   const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
-  const [itemsSummary, setItemsSummary] = useState(
-    "Ultra Milk Full Cream 1L (500 karton)",
-  );
-  const [amountInput, setAmountInput] = useState("25000000");
+  const [productId, setProductId] = useState(1);
+  const [quantityInput, setQuantityInput] = useState("10");
+  const [unitPriceInput, setUnitPriceInput] = useState("150000");
   const [warehouse, setWarehouse] = useState("Gudang Jadi Cimahi");
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function handleSubmit(e: React.FormEvent) {
+  const selectedCustomerId =
+    customerId && customers.some((c) => c.id === customerId)
+      ? customerId
+      : (customers[0]?.id ?? "");
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!canCreate) return;
-    const numericAmount = Number(amountInput.replaceAll(/[^0-9]/g, ""));
-    if (!customerId) {
+    if (!canCreate || submitting) return;
+    const quantity = Number(quantityInput.replaceAll(/[^0-9]/g, ""));
+    const unitPrice = Number(unitPriceInput.replaceAll(/[^0-9]/g, ""));
+    if (!selectedCustomerId) {
       setError("Pilih pelanggan terlebih dahulu.");
       return;
     }
-    if (!itemsSummary.trim()) {
-      setError("Masukkan ringkasan produk pesanan.");
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      setError("Masukkan kuantitas pesanan yang valid.");
       return;
     }
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setError("Masukkan nilai pesanan yang valid.");
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+      setError("Masukkan harga satuan yang valid.");
       return;
     }
     setError(null);
-    onCreateOrder({
-      customerId,
-      itemsSummary: itemsSummary.trim(),
-      amount: numericAmount,
-      warehouse,
-    });
-    onOpenChange(false);
+    setSubmitting(true);
+    try {
+      await onCreateOrder({
+        customerId: selectedCustomerId,
+        productId,
+        quantity,
+        unitPrice,
+        warehouse,
+      });
+      onOpenChange(false);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Gagal membuat Sales Order.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -163,9 +180,9 @@ export function CreateOrderDrawer({
           <label>
             Pelanggan
             <select
-              value={customerId}
+              value={selectedCustomerId}
               onChange={(e) => setCustomerId(e.target.value)}
-              disabled={!canCreate}
+              disabled={!canCreate || submitting}
             >
               {customers.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -175,24 +192,37 @@ export function CreateOrderDrawer({
             </select>
           </label>
           <label>
-            Produk &amp; Kuantitas
+            Produk
+            <select
+              value={productId}
+              onChange={(e) => setProductId(Number(e.target.value))}
+              disabled={!canCreate || submitting}
+            >
+              <option value={1}>Ultra Milk Full Cream 1L (PRD-0001)</option>
+              <option value={2}>Ultra Milk Cokelat 1L (PRD-0002)</option>
+              <option value={3}>Teh Kotak Jasmine 300ml (PRD-0003)</option>
+            </select>
+          </label>
+          <label>
+            Kuantitas (karton/unit)
             <input
-              type="text"
-              value={itemsSummary}
-              onChange={(e) => setItemsSummary(e.target.value)}
-              disabled={!canCreate}
+              type="number"
+              min={1}
+              value={quantityInput}
+              onChange={(e) => setQuantityInput(e.target.value)}
+              disabled={!canCreate || submitting}
               required
             />
           </label>
           <label>
-            Nilai Pesanan (Rp)
+            Harga Satuan (Rp)
             <input
               type="number"
               min={1000}
               step={1000}
-              value={amountInput}
-              onChange={(e) => setAmountInput(e.target.value)}
-              disabled={!canCreate}
+              value={unitPriceInput}
+              onChange={(e) => setUnitPriceInput(e.target.value)}
+              disabled={!canCreate || submitting}
               required
             />
           </label>
@@ -201,7 +231,7 @@ export function CreateOrderDrawer({
             <select
               value={warehouse}
               onChange={(e) => setWarehouse(e.target.value)}
-              disabled={!canCreate}
+              disabled={!canCreate || submitting}
             >
               <option value="Gudang Jadi Cimahi">Gudang Jadi Cimahi</option>
               <option value="Gudang Distribusi Bandung">
@@ -222,15 +252,16 @@ export function CreateOrderDrawer({
               type="button"
               className={styles.secondaryButton}
               onClick={() => onOpenChange(false)}
+              disabled={submitting}
             >
               Tutup
             </button>
             <button
               type="submit"
               className={styles.primaryButton}
-              disabled={!canCreate}
+              disabled={!canCreate || submitting}
             >
-              Simpan Sales Order
+              {submitting ? "Menyimpan..." : "Simpan Sales Order"}
             </button>
           </div>
         </form>
@@ -302,8 +333,11 @@ export function OrderDetailDrawer({
   order: SalesOrderItem | null;
   onOpenChange: (open: boolean) => void;
   user: User;
-  onAdvanceOrder: (orderId: string, nextStatus: OrderStatus) => void;
+  onAdvanceOrder: (orderId: string, nextStatus: OrderStatus) => Promise<void>;
 }) {
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
   if (!order) return null;
 
   const canApproveCredit =
@@ -398,11 +432,21 @@ export function OrderDetailDrawer({
           </div>
         )}
 
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+
         <div className={styles.drawerActions}>
           <button
             type="button"
             className={styles.secondaryButton}
-            onClick={() => onOpenChange(false)}
+            onClick={() => {
+              setError(null);
+              onOpenChange(false);
+            }}
+            disabled={submitting}
           >
             Tutup
           </button>
@@ -410,13 +454,25 @@ export function OrderDetailDrawer({
             <button
               type="button"
               className={styles.primaryButton}
-              disabled={!nextAction.allowed}
-              onClick={() => {
-                onAdvanceOrder(order.id, nextAction.nextStatus);
-                onOpenChange(false);
+              disabled={!nextAction.allowed || submitting}
+              onClick={async () => {
+                setError(null);
+                setSubmitting(true);
+                try {
+                  await onAdvanceOrder(order.id, nextAction.nextStatus);
+                  onOpenChange(false);
+                } catch (err) {
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : "Gagal memproses Sales Order.",
+                  );
+                } finally {
+                  setSubmitting(false);
+                }
               }}
             >
-              {nextAction.label}
+              {submitting ? "Memproses..." : nextAction.label}
             </button>
           )}
         </div>
@@ -435,10 +491,11 @@ export function InvoiceDetailDrawer({
   invoice: InvoiceRecord | null;
   onOpenChange: (open: boolean) => void;
   user: User;
-  onRecordPayment: (invoiceId: string, paidAmount: number) => void;
-  onVerifyMatching: (invoiceId: string) => void;
+  onRecordPayment: (invoiceId: string, paidAmount: number) => Promise<void>;
+  onVerifyMatching: (invoiceId: string) => Promise<void>;
 }) {
   const [paymentInput, setPaymentInput] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!invoice) return null;
@@ -446,9 +503,9 @@ export function InvoiceDetailDrawer({
   const canRecordPayment = can(user, "receipts_incoming:write");
   const canMatch = can(user, "customer_invoices:write");
 
-  function handlePaymentSubmit(e: React.FormEvent) {
+  async function handlePaymentSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!invoice || !canRecordPayment) return;
+    if (!invoice || !canRecordPayment || submitting) return;
     const raw = paymentInput.trim()
       ? Number(paymentInput.replaceAll(/[^0-9]/g, ""))
       : invoice.remainingAmount;
@@ -459,9 +516,18 @@ export function InvoiceDetailDrawer({
       return;
     }
     setError(null);
-    onRecordPayment(invoice.id, raw);
-    setPaymentInput("");
-    onOpenChange(false);
+    setSubmitting(true);
+    try {
+      await onRecordPayment(invoice.id, raw);
+      setPaymentInput("");
+      onOpenChange(false);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Gagal mencatat pembayaran.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -519,19 +585,32 @@ export function InvoiceDetailDrawer({
                 type="button"
                 className={styles.secondaryButton}
                 onClick={() => onOpenChange(false)}
+                disabled={submitting}
               >
                 Tutup
               </button>
               <button
                 type="button"
                 className={styles.primaryButton}
-                disabled={!canMatch}
-                onClick={() => {
-                  onVerifyMatching(invoice.id);
-                  onOpenChange(false);
+                disabled={!canMatch || submitting}
+                onClick={async () => {
+                  setError(null);
+                  setSubmitting(true);
+                  try {
+                    await onVerifyMatching(invoice.id);
+                    onOpenChange(false);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : "Gagal memverifikasi 3-way matching.",
+                    );
+                  } finally {
+                    setSubmitting(false);
+                  }
                 }}
               >
-                Selesaikan Pencocokan Dokumen
+                {submitting ? "Memproses..." : "Selesaikan Pencocokan Dokumen"}
               </button>
             </div>
           </>
@@ -569,15 +648,16 @@ export function InvoiceDetailDrawer({
                 type="button"
                 className={styles.secondaryButton}
                 onClick={() => onOpenChange(false)}
+                disabled={submitting}
               >
                 Tutup
               </button>
               <button
                 type="submit"
                 className={styles.primaryButton}
-                disabled={!canRecordPayment}
+                disabled={!canRecordPayment || submitting}
               >
-                Catat Pembayaran
+                {submitting ? "Menyimpan..." : "Catat Pembayaran"}
               </button>
             </div>
           </form>

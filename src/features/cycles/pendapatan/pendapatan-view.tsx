@@ -1,31 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import type { User } from "@/shared/contracts/auth";
 import foundationStyles from "@/components/foundation.module.css";
 import {
-  INITIAL_CUSTOMERS,
-  INITIAL_INVOICES,
-  INITIAL_SALES_ORDERS,
-  ORDER_FOLLOW_UPS,
-  ORDER_STAGE_BASE_COUNTS,
   PENDAPATAN_TABS,
   PERIOD_DATASETS,
   RECEIVABLES_SNAPSHOTS,
-  SUMMARY_FOLLOW_UPS,
   TODAY_TASK_QUEUE,
   formatRupiahCompact,
   formatRupiahFull,
-  type InvoiceRecord,
+  type CustomerRecord,
+  type FollowUpItem,
   type InvoiceStatus,
   type OrderStatus,
   type PendapatanTab,
+  type PeriodDataset,
   type PeriodOption,
   type QueueTask,
   type ReceivablesDateOption,
-  type SalesOrderItem,
+  type ReceivablesSnapshot,
 } from "./data";
+import {
+  mapArAgingToSnapshot,
+  mapCustomer,
+  mapInvoice,
+  mapSalesOrder,
+  minorToRupiah,
+  pendapatanApi,
+  rupiahToMinor,
+  type BackendCashReceipt,
+  type MappedInvoice,
+  type MappedSalesOrder,
+} from "./pendapatan-api";
 import { AgingBars, OrderStageBarChart, TrendLineChart } from "./trend-chart";
 import {
   CreateOrderDrawer,
@@ -44,19 +52,6 @@ function normalizeTab(raw?: string): PendapatanTab {
   return "ringkasan";
 }
 
-function actionLabelForOrderStatus(status: OrderStatus): string {
-  switch (status) {
-    case "Menunggu verifikasi":
-      return "Tinjau kredit";
-    case "Perlu cek stok":
-      return "Cek stok";
-    case "Siap dikirim":
-      return "Buat DO";
-    case "Dikirim":
-      return "Lihat pesanan";
-  }
-}
-
 export function PendapatanView({
   user,
   initialTab,
@@ -71,10 +66,17 @@ export function PendapatanView({
   const [receivablesDate, setReceivablesDate] =
     useState<ReceivablesDateOption>("2026-11-16");
 
+  // Backend data state
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [orders, setOrders] = useState<MappedSalesOrder[]>([]);
+  const [invoices, setInvoices] = useState<MappedInvoice[]>([]);
+  const [cashReceipts, setCashReceipts] = useState<BackendCashReceipt[]>([]);
+  const [liveAgingSnapshot, setLiveAgingSnapshot] =
+    useState<ReceivablesSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   // Pesanan state
-  const [orders, setOrders] = useState<SalesOrderItem[]>(() => [
-    ...INITIAL_SALES_ORDERS,
-  ]);
   const [orderSearch, setOrderSearch] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState<
     "ALL" | OrderStatus
@@ -84,9 +86,6 @@ export function PendapatanView({
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   // Piutang state
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(() => [
-    ...INITIAL_INVOICES,
-  ]);
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<
     "ALL" | InvoiceStatus
@@ -97,6 +96,60 @@ export function PendapatanView({
 
   // Task queue drawer
   const [selectedTask, setSelectedTask] = useState<QueueTask | null>(null);
+
+  const loadRevenueData = useCallback(async (asOfDate: string) => {
+    setLoading(true);
+    setLoadError(null);
+    const [custRes, soRes, invRes, crRes, agingRes] = await Promise.allSettled([
+      pendapatanApi.customers(),
+      pendapatanApi.salesOrders(),
+      pendapatanApi.invoices(),
+      pendapatanApi.cashReceipts(),
+      pendapatanApi.arAging(asOfDate),
+    ]);
+
+    const errors: string[] = [];
+
+    if (custRes.status === "fulfilled") {
+      setCustomers(custRes.value.items.map(mapCustomer));
+    } else {
+      errors.push(custRes.reason?.message || "Gagal memuat pelanggan");
+    }
+
+    if (soRes.status === "fulfilled") {
+      setOrders(soRes.value.items.map(mapSalesOrder));
+    } else {
+      errors.push(soRes.reason?.message || "Gagal memuat Sales Order");
+    }
+
+    if (invRes.status === "fulfilled") {
+      setInvoices(invRes.value.items.map(mapInvoice));
+    } else {
+      errors.push(invRes.reason?.message || "Gagal memuat Invoice");
+    }
+
+    const receiptsList =
+      crRes.status === "fulfilled" ? crRes.value.items : [];
+    if (crRes.status === "fulfilled") {
+      setCashReceipts(receiptsList);
+    }
+
+    if (agingRes.status === "fulfilled") {
+      setLiveAgingSnapshot(mapArAgingToSnapshot(agingRes.value, receiptsList));
+    }
+
+    if (errors.length > 0) {
+      setLoadError(errors[0]);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadRevenueData(receivablesDate);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadRevenueData, receivablesDate]);
 
   const activeTabMeta =
     PENDAPATAN_TABS.find((t) => t.key === activeTab) ?? PENDAPATAN_TABS[0];
@@ -114,25 +167,15 @@ export function PendapatanView({
     }
   }
 
-  // Compute dynamic stage deltas from initial orders
-  const stageCounts = (() => {
-    const counts = { ...ORDER_STAGE_BASE_COUNTS };
-    const initialById = new Map(INITIAL_SALES_ORDERS.map((o) => [o.id, o]));
-    for (const order of orders) {
-      const orig = initialById.get(order.id);
-      if (!orig) {
-        if (order.status !== "Dikirim") counts[order.status] += 1;
-      } else if (orig.status !== order.status) {
-        if (orig.status !== "Dikirim") {
-          counts[orig.status] = Math.max(0, counts[orig.status] - 1);
-        }
-        if (order.status !== "Dikirim") {
-          counts[order.status] += 1;
-        }
-      }
-    }
-    return counts;
-  })();
+  // Compute dynamic stage counts directly from loaded orders
+  const stageCounts: Record<OrderStatus, number> = {
+    "Menunggu verifikasi": orders.filter(
+      (o) => o.status === "Menunggu verifikasi",
+    ).length,
+    "Perlu cek stok": orders.filter((o) => o.status === "Perlu cek stok").length,
+    "Siap dikirim": orders.filter((o) => o.status === "Siap dikirim").length,
+    Dikirim: orders.filter((o) => o.status === "Dikirim").length,
+  };
 
   const filteredOrders = orders.filter((order) => {
     if (orderStatusFilter !== "ALL" && order.status !== orderStatusFilter) {
@@ -164,92 +207,154 @@ export function PendapatanView({
   const selectedInvoice =
     invoices.find((inv) => inv.id === selectedInvoiceId) ?? null;
 
-  const periodDataset = PERIOD_DATASETS[period];
-  const receivablesSnapshot = RECEIVABLES_SNAPSHOTS[receivablesDate];
+  const baseDataset = PERIOD_DATASETS[period];
+  const liveOrderValue = orders.reduce((sum, o) => sum + o.amount, 0);
+  const livePaymentReceived = cashReceipts.reduce(
+    (sum, r) => sum + minorToRupiah(r.totalAmount),
+    0,
+  );
+  const liveOpenReceivables = invoices.reduce(
+    (sum, inv) => sum + inv.remainingAmount,
+    0,
+  );
+  const periodDataset: PeriodDataset = {
+    ...baseDataset,
+    orderValue: orders.length > 0 ? liveOrderValue : baseDataset.orderValue,
+    paymentReceived:
+      cashReceipts.length > 0
+        ? livePaymentReceived
+        : baseDataset.paymentReceived,
+    openReceivables:
+      invoices.length > 0 ? liveOpenReceivables : baseDataset.openReceivables,
+  };
+  const receivablesSnapshot =
+    liveAgingSnapshot ?? RECEIVABLES_SNAPSHOTS[receivablesDate];
 
-  function handleCreateOrder(input: {
+  const dynamicFollowUps: FollowUpItem[] = [
+    ...orders
+      .filter((o) => o.status !== "Dikirim")
+      .slice(0, 2)
+      .map((o) => ({
+        id: `fu-so-${o.id}`,
+        label: `${o.number} (${o.customerName}) — ${o.status}`,
+        actionLabel: o.actionLabel,
+        targetTab: "pesanan" as const,
+        reference: o.number,
+      })),
+    ...invoices
+      .filter((inv) => inv.status !== "Lunas")
+      .slice(0, 2)
+      .map((inv) => ({
+        id: `fu-inv-${inv.id}`,
+        label: `${inv.number} (${inv.customerName}) — ${formatRupiahCompact(inv.remainingAmount)}`,
+        actionLabel: inv.actionLabel,
+        targetTab: "piutang" as const,
+        reference: inv.number,
+      })),
+  ];
+
+  const orderFollowUps: FollowUpItem[] = orders
+    .filter((o) => o.status !== "Dikirim")
+    .slice(0, 3)
+    .map((o) => ({
+      id: `ofu-${o.id}`,
+      label: `${o.number} · ${o.customerName} (${o.status})`,
+      actionLabel: o.actionLabel,
+      targetTab: "pesanan" as const,
+      reference: o.number,
+    }));
+
+  async function handleCreateOrder(input: {
     customerId: string;
-    itemsSummary: string;
-    amount: number;
+    productId: number;
+    quantity: number;
+    unitPrice: number;
     warehouse: string;
   }) {
-    const customer = INITIAL_CUSTOMERS.find((c) => c.id === input.customerId);
-    if (!customer) return;
-    const nextNum = 241 + orders.length;
-    const number = `SO-0${nextNum}`;
-    const newOrder: SalesOrderItem = {
-      id: `so-0${nextNum}`,
-      createdByUserId: user.id,
-      number,
-      customerId: customer.id,
-      customerName: customer.name,
-      dateLabel: "16 Nov 2026",
-      amount: input.amount,
-      status: "Menunggu verifikasi",
-      actionLabel: "Tinjau kredit",
-      warehouse: input.warehouse,
-      itemsSummary: input.itemsSummary,
-      creditNote: `Limit ${formatRupiahCompact(customer.creditLimit)}, menunggu tinjauan kredit.`,
-      stockNote: "Menunggu verifikasi kredit sebelum reservasi stok.",
-    };
-    setOrders((prev) => [newOrder, ...prev]);
+    await pendapatanApi.createSalesOrder({
+      customerId: Number(input.customerId),
+      orderChannel: "DIRECT",
+      items: [
+        {
+          productId: input.productId,
+          quantity: input.quantity,
+          unitPrice: rupiahToMinor(input.unitPrice),
+        },
+      ],
+    });
+    await loadRevenueData(receivablesDate);
   }
 
-  function handleAdvanceOrder(orderId: string, nextStatus: OrderStatus) {
+  async function handleAdvanceOrder(orderId: string) {
     const target = orders.find((o) => o.id === orderId);
-    if (
-      target?.status === "Menunggu verifikasi" &&
-      target.createdByUserId === user.id
-    )
-      return;
-    setOrders((prev) =>
-      prev.map((order) =>
-        order.id === orderId
-          ? {
-              ...order,
-              status: nextStatus,
-              actionLabel: actionLabelForOrderStatus(nextStatus),
-            }
-          : order,
-      ),
-    );
+    if (!target) return;
+
+    const detail = await pendapatanApi.salesOrderById(target.soId);
+    let currentVersion = detail.version ?? target.version;
+
+    if (target.status === "Menunggu verifikasi") {
+      if (detail.discountAuthorization?.authStatus === "PENDING") {
+        const afterDiscount = await pendapatanApi.approveDiscount(target.soId, {
+          expectedVersion: currentVersion,
+          decision: "APPROVED",
+          notes: "Disetujui melalui UI",
+        });
+        currentVersion = afterDiscount.version ?? currentVersion + 1;
+      }
+      await pendapatanApi.approveCredit(target.soId, {
+        expectedVersion: currentVersion,
+        decision: "APPROVED",
+        notes: "Kredit disetujui melalui UI",
+      });
+    } else if (target.status === "Perlu cek stok") {
+      await pendapatanApi.verifyStock(target.soId, {
+        notes: "Stok terverifikasi melalui UI",
+      });
+    } else if (target.status === "Siap dikirim") {
+      const items = (detail.items ?? []).map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+      }));
+      await pendapatanApi.createDeliveryOrder({
+        salesOrderId: target.soId,
+        carrier: {
+          carrierName: "Armada Ultrajaya",
+          vehiclePlate: "D 9001 UJ",
+          driverName: "Pengemudi Ultrajaya",
+        },
+        items,
+        notes: `Pengiriman ${target.warehouse}`,
+      });
+    }
+
+    await loadRevenueData(receivablesDate);
   }
 
-  function handleVerifyMatching(invoiceId: string) {
-    setInvoices((prev) =>
-      prev.map((inv) =>
-        inv.id === invoiceId
-          ? {
-              ...inv,
-              status: "Menunggu pembayaran",
-              actionLabel: "Catat pembayaran",
-              matchingNote:
-                "3-way matching SO, DO, dan invoice terverifikasi lengkap; siap menerima pelunasan.",
-            }
-          : inv,
-      ),
-    );
+  async function handleVerifyMatching(invoiceId: string) {
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    if (!target || !target.soId || target.deliveryOrderIds.length === 0) {
+      throw new Error("Data SO/DO untuk pencocokan 3-way tidak lengkap.");
+    }
+    await pendapatanApi.threeWayMatch({
+      salesOrderId: target.soId,
+      deliveryOrderIds: target.deliveryOrderIds,
+    });
+    await loadRevenueData(receivablesDate);
   }
 
-  function handleRecordPayment(invoiceId: string, paidAmount: number) {
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id !== invoiceId) return inv;
-        const remaining = Math.max(0, inv.remainingAmount - paidAmount);
-        const nextStatus: InvoiceStatus =
-          remaining === 0 ? "Lunas" : inv.status;
-        return {
-          ...inv,
-          remainingAmount: remaining,
-          status: nextStatus,
-          actionLabel: remaining === 0 ? "Lihat invoice" : inv.actionLabel,
-          matchingNote:
-            remaining === 0
-              ? "Pembayaran lunas dicatat dan menunggu validasi akhir Treasury."
-              : `Pembayaran parsial ${formatRupiahCompact(paidAmount)} dicatat.`,
-        };
-      }),
-    );
+  async function handleRecordPayment(invoiceId: string, paidAmount: number) {
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    if (!target) return;
+    const minorAmount = rupiahToMinor(paidAmount);
+    await pendapatanApi.createCashReceipt({
+      customerId: target.customerId,
+      paymentMethod: "BANK_TRANSFER",
+      bankReferenceNumber: `TRF-${Date.now()}`,
+      totalAmount: minorAmount,
+      allocations: [{ invoiceId: target.invoiceId, amount: minorAmount }],
+      notes: `Pelunasan ${target.number}`,
+    });
+    await loadRevenueData(receivablesDate);
   }
 
   function handleOpenFollowUp(targetTab: PendapatanTab, reference?: string) {
@@ -309,6 +414,16 @@ export function PendapatanView({
         aria-labelledby={`pendapatan-tab-${activeTab}`}
         className={styles.page}
       >
+        {loadError && (
+          <div className={styles.drawerNotice} role="alert">
+            Gagal menyinkronkan data backend: {loadError}
+          </div>
+        )}
+        {loading && orders.length === 0 && invoices.length === 0 && (
+          <div className={styles.drawerNotice} role="status">
+            Memuat data siklus pendapatan dari server...
+          </div>
+        )}
         {activeTab === "ringkasan" && (
           <>
             <div className={styles.filterBar}>
@@ -364,20 +479,28 @@ export function PendapatanView({
                   <h2 className={styles.cardTitle}>Perlu Ditindaklanjuti</h2>
                 </div>
                 <ul className={styles.followUpList}>
-                  {SUMMARY_FOLLOW_UPS.map((item) => (
-                    <li className={styles.followUpItem} key={item.id}>
-                      <span className={styles.followUpText}>{item.label}</span>
-                      <button
-                        type="button"
-                        className={styles.textLink}
-                        onClick={() =>
-                          handleOpenFollowUp(item.targetTab, item.reference)
-                        }
-                      >
-                        {item.actionLabel}
-                      </button>
+                  {dynamicFollowUps.length === 0 ? (
+                    <li className={styles.followUpItem}>
+                      <span className={styles.followUpText}>
+                        Tidak ada tindak lanjut tertunda.
+                      </span>
                     </li>
-                  ))}
+                  ) : (
+                    dynamicFollowUps.map((item) => (
+                      <li className={styles.followUpItem} key={item.id}>
+                        <span className={styles.followUpText}>{item.label}</span>
+                        <button
+                          type="button"
+                          className={styles.textLink}
+                          onClick={() =>
+                            handleOpenFollowUp(item.targetTab, item.reference)
+                          }
+                        >
+                          {item.actionLabel}
+                        </button>
+                      </li>
+                    ))
+                  )}
                 </ul>
               </section>
             </div>
@@ -527,23 +650,31 @@ export function PendapatanView({
                   <h2 className={styles.cardTitle}>Perlu Ditindaklanjuti</h2>
                 </div>
                 <ul className={styles.followUpList}>
-                  {ORDER_FOLLOW_UPS.map((item) => (
-                    <li className={styles.followUpItem} key={item.id}>
-                      <span className={styles.followUpText}>{item.label}</span>
-                      <button
-                        type="button"
-                        className={styles.textLink}
-                        onClick={() => {
-                          const target = orders.find(
-                            (o) => o.number === item.reference,
-                          );
-                          if (target) setSelectedOrderId(target.id);
-                        }}
-                      >
-                        {item.actionLabel}
-                      </button>
+                  {orderFollowUps.length === 0 ? (
+                    <li className={styles.followUpItem}>
+                      <span className={styles.followUpText}>
+                        Semua pesanan telah diproses.
+                      </span>
                     </li>
-                  ))}
+                  ) : (
+                    orderFollowUps.map((item) => (
+                      <li className={styles.followUpItem} key={item.id}>
+                        <span className={styles.followUpText}>{item.label}</span>
+                        <button
+                          type="button"
+                          className={styles.textLink}
+                          onClick={() => {
+                            const target = orders.find(
+                              (o) => o.number === item.reference,
+                            );
+                            if (target) setSelectedOrderId(target.id);
+                          }}
+                        >
+                          {item.actionLabel}
+                        </button>
+                      </li>
+                    ))
+                  )}
                 </ul>
               </section>
             </div>
@@ -805,13 +936,13 @@ export function PendapatanView({
         open={createOrderOpen}
         onOpenChange={setCreateOrderOpen}
         user={user}
-        customers={[...INITIAL_CUSTOMERS]}
+        customers={customers}
         onCreateOrder={handleCreateOrder}
       />
       <CustomersDrawer
         open={customersOpen}
         onOpenChange={setCustomersOpen}
-        customers={[...INITIAL_CUSTOMERS]}
+        customers={customers}
       />
       <OrderDetailDrawer
         order={selectedOrder}

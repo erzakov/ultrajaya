@@ -37,10 +37,12 @@ async function proxyRequest(
     const cookie = request.headers.get("cookie");
     const contentType = request.headers.get("content-type");
     const authorization = request.headers.get("authorization");
+    const idempotencyKey = request.headers.get("idempotency-key");
 
     if (cookie) headers.set("cookie", cookie);
     if (contentType) headers.set("content-type", contentType);
     if (authorization) headers.set("authorization", authorization);
+    if (idempotencyKey) headers.set("idempotency-key", idempotencyKey);
 
     const options: RequestInit = {
       method: request.method,
