@@ -1097,11 +1097,16 @@ export function PayPeriodActionDrawer({
   onOpenChange,
   user,
   onAdvancePeriod,
+  pendingCalculation = [],
+  onCalculatePending,
 }: {
   period: PayPeriodRecord | null;
   onOpenChange: (open: boolean) => void;
   user: User;
   onAdvancePeriod: (periodId: string) => Promise<void>;
+  /** Karyawan dengan absensi terverifikasi yang belum punya draft gaji. */
+  pendingCalculation?: Array<{ id_karyawan: number; nama: string }>;
+  onCalculatePending?: (periodId: string) => Promise<void>;
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1251,6 +1256,14 @@ export function PayPeriodActionDrawer({
           </div>
         )}
 
+        {period.stage !== "Perlu Perhitungan" && pendingCalculation.length > 0 && (
+          <div className={styles.drawerNotice} role="status">
+            Absensi {pendingCalculation.length} karyawan sudah terverifikasi tetapi
+            gajinya belum dihitung:{" "}
+            <strong>{pendingCalculation.map((k) => k.nama).join(", ")}</strong>.
+          </div>
+        )}
+
         {actionLabel && !canExecute && (
           <div className={styles.drawerNotice} role="status">
             Tindakan <strong>{actionLabel}</strong> diotorisasi sesuai pemisahan
@@ -1285,6 +1298,33 @@ export function PayPeriodActionDrawer({
           >
             Tutup
           </button>
+          {period.stage !== "Perlu Perhitungan" &&
+            pendingCalculation.length > 0 &&
+            onCalculatePending && (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                disabled={
+                  !canExecutePayPeriodAction(user, "Perlu Perhitungan") || submitting
+                }
+                onClick={async () => {
+                  setError(null);
+                  setSubmitting(true);
+                  try {
+                    await onCalculatePending(period.id);
+                    onOpenChange(false);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error ? err.message : "Gagal menghitung gaji.",
+                    );
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+              >
+                Hitung Gaji Karyawan Baru ({pendingCalculation.length})
+              </button>
+            )}
           {actionLabel && (
             <button
               type="button"

@@ -261,6 +261,54 @@ export interface AdvanceResult {
   failed: Array<{ label: string; error: string }>;
 }
 
+/**
+ * Karyawan yang absensinya pada periode sudah terverifikasi tetapi belum
+ * punya baris gaji. Tahap periode ditentukan dari baris gaji yang ada, jadi
+ * tanpa daftar ini karyawan yang absensinya diverifikasi setelah draft
+ * pertama dibuat tidak pernah ikut dihitung.
+ */
+export function employeesPendingCalculation(
+  periodKey: PayrollPeriodKey,
+  payrollRows: BackendPayrollRow[],
+  absensiRows: BackendAbsensiRow[],
+): Array<{ id_karyawan: number; nama: string }> {
+  const sudahDihitung = new Set(
+    rowsForPeriod(payrollRows, periodKey).map((r) => Number(r.id_karyawan)),
+  );
+  const pending = new Map<number, string>();
+  for (const a of absensiRows) {
+    if (!a.tanggal?.startsWith(periodKey)) continue;
+    if (a.status_verifikasi !== "Terverifikasi") continue;
+    const id = Number(a.id_karyawan);
+    if (sudahDihitung.has(id) || pending.has(id)) continue;
+    pending.set(id, a.karyawan?.nama_karyawan ?? `Karyawan #${id}`);
+  }
+  return [...pending].map(([id_karyawan, nama]) => ({ id_karyawan, nama }));
+}
+
+/** Hitung draft gaji untuk karyawan yang absensinya sudah terverifikasi tetapi belum dihitung. */
+export async function calculatePendingPayroll(
+  periodKey: PayrollPeriodKey,
+  payrollRows: BackendPayrollRow[],
+  absensiRows: BackendAbsensiRow[],
+): Promise<AdvanceResult> {
+  const { tahun, bulan } = periodParts(periodKey);
+  const result: AdvanceResult = { ok: 0, failed: [] };
+  for (const k of employeesPendingCalculation(periodKey, payrollRows, absensiRows)) {
+    try {
+      await send("/api/backend/penggajian/payroll/generate", "POST", {
+        id_karyawan: k.id_karyawan,
+        bulan_periode: bulan,
+        tahun_periode: tahun,
+      });
+      result.ok += 1;
+    } catch (err) {
+      result.failed.push({ label: k.nama, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return result;
+}
+
 /** Jalankan tindakan tahap berikutnya untuk seluruh baris gaji pada periode. */
 export async function advancePayPeriod(
   period: PayPeriodRecord,

@@ -58,6 +58,8 @@ import { Pph21PayrollPanel } from "./pph21-payroll-panel";
 import { AttendanceRecapForm } from "./attendance-recap-form";
 import {
   advancePayPeriod,
+  calculatePendingPayroll,
+  employeesPendingCalculation,
   buildAttendanceRecords,
   buildPayPeriods,
   createEmployee,
@@ -454,6 +456,43 @@ export function PenggajianView({
           : ev,
       ),
     );
+  }
+
+  function reportPayrollResult(result: AdvanceResult) {
+    if (result.failed.length === 0 && result.ok === 0) {
+      setPayrollNotice({ tone: "info", text: "Tidak ada data yang perlu diproses pada tahap ini." });
+    } else if (result.failed.length === 0) {
+      setPayrollNotice({ tone: "info", text: `${result.ok} data penggajian berhasil diproses dan tersimpan.` });
+    } else {
+      const detail = result.failed
+        .slice(0, 5)
+        .map((f) => `${f.label}: ${f.error}`)
+        .join(" · ");
+      setPayrollNotice({
+        tone: "error",
+        text: `${result.ok} berhasil, ${result.failed.length} gagal. ${detail}${result.failed.length > 5 ? " · …" : ""}`,
+      });
+    }
+  }
+
+  async function handleCalculatePending(periodId: string) {
+    const period = payPeriods.find((p) => p.id === periodId);
+    if (!period || !canExecutePayPeriodAction(user, "Perlu Perhitungan")) return;
+    setPayrollActionPending(true);
+    setPayrollNotice(null);
+    try {
+      reportPayrollResult(
+        await calculatePendingPayroll(period.periodKey, payrollRows, absensiRows),
+      );
+    } catch (err) {
+      setPayrollNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Perhitungan gaji gagal",
+      });
+    } finally {
+      await reloadPayroll();
+      setPayrollActionPending(false);
+    }
   }
 
   async function handleAdvancePeriod(periodId: string) {
@@ -1546,6 +1585,12 @@ export function PenggajianView({
         }}
         user={user}
         onAdvancePeriod={handleAdvancePeriod}
+        pendingCalculation={
+          drawerPeriod
+            ? employeesPendingCalculation(drawerPeriod.periodKey, payrollRows, absensiRows)
+            : []
+        }
+        onCalculatePending={handleCalculatePending}
       />
     </section>
   );
