@@ -227,7 +227,8 @@ export const DUTY_CATALOG = [
     key: "journals:post",
     cycle: "penggajian",
     label: "Posting jurnal penggajian",
-    roles: FIN,
+    // Manajer penggajian memposting jurnal akrual saat menyetujui periode.
+    roles: [...FIN, ...MAN],
   },
   {
     key: "journals:read",
