@@ -18,10 +18,14 @@ export default async function Page() {
     redirect("/tax");
   }
 
-  // Cari siklus pertama yang memang boleh diakses pengguna.
-  const firstCycle = CYCLES.find((cycle) =>
-    canViewCycle(user, cycle.key),
-  );
+  // Halaman awal = siklus dari assignment terbaru pengguna (backend mengirim
+  // assignment terbaru lebih dulu), sehingga akses tambahan yang lebih lama
+  // tidak menggeser halaman kerja utama. Jika tidak ada, pakai urutan menu.
+  const homeCycle = user.assignments
+    .map((assignment) => CYCLES.find((cycle) => cycle.key === assignment.cycle))
+    .find((cycle) => cycle && canViewCycle(user, cycle.key));
+  const firstCycle =
+    homeCycle ?? CYCLES.find((cycle) => canViewCycle(user, cycle.key));
 
   if (firstCycle) {
     redirect(firstCycle.path);

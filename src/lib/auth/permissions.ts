@@ -34,7 +34,8 @@ export const DUTY_CATALOG = [
     key: "sales_orders:approve",
     cycle: "pendapatan",
     label: "Tinjau kredit pelanggan",
-    roles: FIN,
+    // Sama dengan backend: Finance Staff dan Manager boleh memutus kredit.
+    roles: [...FIN, ...MAN],
   },
   {
     key: "customer_invoices:write",
