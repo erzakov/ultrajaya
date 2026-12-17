@@ -6,7 +6,7 @@ import { Plus, Search } from "lucide-react";
 import type { User } from "@/shared/contracts/auth";
 import foundationStyles from "@/components/foundation.module.css";
 import {
-  INITIAL_PAY_PERIODS,
+  INITIAL_KPI_EVALUATIONS,
   PAYROLL_PERIOD_OPTIONS,
   PAYROLL_TASK_QUEUE,
   PAYROLL_TREND_SERIES,
@@ -35,15 +35,6 @@ import {
   type PenggajianTab,
 } from "./data";
 import {
-  buildPayPeriodsFromBackend,
-  mapAbsensiToAttendance,
-  mapEvaluasiToKpi,
-  mapKaryawanToEmployee,
-  penggajianApi,
-  type BackendJurnal,
-  type BackendPayroll,
-} from "./penggajian-api";
-import {
   AttendanceOvertimeBreakdown,
   EmployeeReadinessSummary,
   NetPayTrendChart,
@@ -64,7 +55,38 @@ import {
 } from "./drawers";
 import { Uc10EvaluasiPanel } from "./uc10-evaluasi-panel";
 import { Pph21PayrollPanel } from "./pph21-payroll-panel";
+import { AttendanceRecapForm } from "./attendance-recap-form";
+import {
+  advancePayPeriod,
+  buildAttendanceRecords,
+  buildPayPeriods,
+  createEmployee,
+  fetchAttendanceRows,
+  fetchEmployees,
+  fetchPayrollRows,
+  saveAttendanceRecap,
+  updateEmployeeData,
+  verifyAttendanceGroup,
+  type AdvanceResult,
+  type BackendAbsensiRow,
+  type BackendPayrollRow,
+} from "./payroll-api";
 import styles from "./penggajian.module.css";
+
+async function loadMasterData() {
+  const [emp, abs] = await Promise.allSettled([
+    fetchEmployees(),
+    fetchAttendanceRows(),
+  ]);
+  const errors = [emp, abs]
+    .filter((r): r is PromiseRejectedResult => r.status === "rejected")
+    .map((r) => (r.reason instanceof Error ? r.reason.message : String(r.reason)));
+  return {
+    employees: emp.status === "fulfilled" ? emp.value : null,
+    absensi: abs.status === "fulfilled" ? abs.value : null,
+    error: errors.length ? errors.join(" · ") : null,
+  };
+}
 
 export function PenggajianView({
   user,
@@ -89,70 +111,96 @@ export function PenggajianView({
 
   // Domain state
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<
-    AttendanceRecord[]
-  >([]);
-  const [kpiEvaluations, setKpiEvaluations] = useState<KpiEvaluationRecord[]>(
+  const [absensiRows, setAbsensiRows] = useState<BackendAbsensiRow[]>([]);
+  const attendanceRecords: AttendanceRecord[] = buildAttendanceRecords(absensiRows);
+  const [masterNotice, setMasterNotice] = useState<string | null>(null);
+
+  const applyMasterData = useCallback(
+    (data: Awaited<ReturnType<typeof loadMasterData>>) => {
+      if (data.employees) setEmployees(data.employees);
+      if (data.absensi) setAbsensiRows(data.absensi);
+      if (data.error) setMasterNotice(data.error);
+    },
     [],
   );
-  const [payPeriods, setPayPeriods] = useState<PayPeriodRecord[]>(() => [
-    ...INITIAL_PAY_PERIODS,
-  ]);
-  const [backendPayrolls, setBackendPayrolls] = useState<BackendPayroll[]>([]);
-  const [backendJurnals, setBackendJurnals] = useState<BackendJurnal[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadPenggajianData = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    const [empRes, absRes, evalRes, payRes, jurRes] = await Promise.allSettled([
-      penggajianApi.karyawan(),
-      penggajianApi.absensi(),
-      penggajianApi.evaluasi(),
-      penggajianApi.payroll(),
-      penggajianApi.jurnal(),
-    ]);
+  const reloadMasterData = useCallback(async () => {
+    applyMasterData(await loadMasterData());
+  }, [applyMasterData]);
 
-    const errors: string[] = [];
-    let mappedEmployees: EmployeeRecord[] = [];
-    if (empRes.status === "fulfilled") {
-      mappedEmployees = empRes.value.map(mapKaryawanToEmployee);
-      setEmployees(mappedEmployees);
-    } else {
-      errors.push(empRes.reason?.message || "Gagal memuat data karyawan");
+  useEffect(() => {
+    let cancelled = false;
+    loadMasterData().then((data) => {
+      if (!cancelled) applyMasterData(data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyMasterData]);
+
+  function describeResult(result: AdvanceResult, what: string) {
+    if (result.failed.length === 0) {
+      return result.ok === 0
+        ? `Tidak ada ${what} yang perlu diproses.`
+        : `${result.ok} ${what} berhasil disimpan.`;
     }
+    return `${result.ok} berhasil, ${result.failed.length} gagal: ${result.failed
+      .slice(0, 3)
+      .map((f) => `${f.label} (${f.error})`)
+      .join(" · ")}`;
+  }
+  const [kpiEvaluations, setKpiEvaluations] = useState<KpiEvaluationRecord[]>(
+    () => [...INITIAL_KPI_EVALUATIONS],
+  );
+  const [payrollRows, setPayrollRows] = useState<BackendPayrollRow[]>([]);
+  const [payPeriods, setPayPeriods] = useState<PayPeriodRecord[]>(() =>
+    buildPayPeriods([]),
+  );
+  const [payrollLoading, setPayrollLoading] = useState(true);
+  const [payrollActionPending, setPayrollActionPending] = useState(false);
+  const [payrollNotice, setPayrollNotice] = useState<{
+    tone: "error" | "info";
+    text: string;
+  } | null>(null);
 
-    if (absRes.status === "fulfilled") {
-      setAttendanceRecords(
-        absRes.value.map((a) => mapAbsensiToAttendance(a, mappedEmployees)),
-      );
+  const reloadPayroll = useCallback(async () => {
+    setPayrollLoading(true);
+    try {
+      const rows = await fetchPayrollRows();
+      setPayrollRows(rows);
+      setPayPeriods(buildPayPeriods(rows));
+    } catch (err) {
+      setPayrollNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Gagal memuat data penggajian",
+      });
+    } finally {
+      setPayrollLoading(false);
     }
-
-    if (evalRes.status === "fulfilled") {
-      setKpiEvaluations(
-        evalRes.value.map((e) => mapEvaluasiToKpi(e, mappedEmployees)),
-      );
-    }
-
-    const payrollRows = payRes.status === "fulfilled" ? payRes.value : [];
-    const jurnalRows = jurRes.status === "fulfilled" ? jurRes.value : [];
-    setBackendPayrolls(payrollRows);
-    setBackendJurnals(jurnalRows);
-    setPayPeriods(buildPayPeriodsFromBackend(payrollRows, jurnalRows));
-
-    if (errors.length > 0) {
-      setLoadError(errors[0]);
-    }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadPenggajianData();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadPenggajianData]);
+    let cancelled = false;
+    fetchPayrollRows()
+      .then((rows) => {
+        if (cancelled) return;
+        setPayrollRows(rows);
+        setPayPeriods(buildPayPeriods(rows));
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setPayrollNotice({
+          tone: "error",
+          text: err instanceof Error ? err.message : "Gagal memuat data penggajian",
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setPayrollLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Filters
   const [employeeSearch, setEmployeeSearch] = useState("");
@@ -172,7 +220,7 @@ export function PenggajianView({
   >(null);
   const [selectedKpiId, setSelectedKpiId] = useState<string | null>(null);
   const [activeDetailPeriodId, setActiveDetailPeriodId] = useState<string>(
-    INITIAL_PAY_PERIODS[0].id,
+    () => `prd-${normalizePeriodKey(initialPeriod)}`,
   );
   const [actionDrawerPeriodId, setActionDrawerPeriodId] = useState<
     string | null
@@ -293,18 +341,14 @@ export function PenggajianView({
     bpjsKesehatanNumber: string;
     bpjsKetenagakerjaanNumber: string;
   }) {
-    await penggajianApi.createKaryawan({
-      nama_karyawan: input.name,
-      jabatan: input.roleTitle || input.department,
-      tanggal_masuk: new Date().toISOString().slice(0, 10),
-      status_ptkp: input.ptkpStatus,
-      gaji_pokok: input.baseSalary,
-      tunjangan_jabatan: input.fixedAllowance,
-      no_rekening: input.bankAccountNumber || undefined,
-      npwp: input.npwpNumber || undefined,
-      no_bpjs: input.bpjsKesehatanNumber || undefined,
-    });
-    await loadPenggajianData();
+    setMasterNotice(null);
+    try {
+      await createEmployee(input);
+      setMasterNotice(`Karyawan ${input.name} berhasil disimpan.`);
+    } catch (err) {
+      setMasterNotice(err instanceof Error ? err.message : "Gagal menyimpan karyawan");
+    }
+    await reloadMasterData();
   }
 
   async function handleCompleteEmployeeData(
@@ -317,12 +361,33 @@ export function PenggajianView({
       bpjsKetenagakerjaanNumber: string;
     },
   ) {
-    await penggajianApi.updateKaryawan(Number(employeeId), {
-      no_rekening: updates.bankAccountNumber,
-      npwp: updates.npwpNumber,
-      no_bpjs: updates.bpjsKesehatanNumber,
-    });
-    await loadPenggajianData();
+    setMasterNotice(null);
+    try {
+      await updateEmployeeData(employeeId, updates);
+      setMasterNotice("Data karyawan berhasil diperbarui.");
+    } catch (err) {
+      setMasterNotice(err instanceof Error ? err.message : "Gagal memperbarui data karyawan");
+    }
+    await reloadMasterData();
+  }
+
+  async function handleSaveAttendanceRecap(
+    input: Parameters<typeof saveAttendanceRecap>[0],
+  ): Promise<boolean> {
+    setMasterNotice(null);
+    let ok = false;
+    try {
+      await saveAttendanceRecap(input);
+      const name = employees.find((e) => e.id === input.employeeId)?.name ?? "Karyawan";
+      setMasterNotice(
+        `Rekap ${name} tersimpan: ${input.hoursWorked} jam kerja, ${input.overtimeHours} jam lembur. Menunggu verifikasi.`,
+      );
+      ok = true;
+    } catch (err) {
+      setMasterNotice(err instanceof Error ? err.message : "Gagal menyimpan rekap absensi");
+    }
+    await reloadMasterData();
+    return ok;
   }
 
   async function handleVerifyAttendance(
@@ -331,11 +396,14 @@ export function PenggajianView({
     _overtimeHours: number,
     note: string,
   ) {
-    await penggajianApi.verifyAbsensi(Number(recordId), {
-      status_verifikasi: "Terverifikasi",
-      alasan: note,
-    });
-    await loadPenggajianData();
+    setMasterNotice(null);
+    try {
+      const result = await verifyAttendanceGroup(recordId, absensiRows, note);
+      setMasterNotice(describeResult(result, "catatan absensi"));
+    } catch (err) {
+      setMasterNotice(err instanceof Error ? err.message : "Gagal memverifikasi absensi");
+    }
+    await reloadMasterData();
   }
 
   function handleApproveKpi(
@@ -366,58 +434,37 @@ export function PenggajianView({
   }
 
   async function handleAdvancePeriod(periodId: string) {
-    const targetPeriod = payPeriods.find((p) => p.id === periodId);
-    if (!targetPeriod) return;
-    if (
-      !canExecutePayPeriodAction(
-        user,
-        targetPeriod.stage,
-        targetPeriod.createdByUserId,
-      )
-    ) {
+    const period = payPeriods.find((p) => p.id === periodId);
+    if (!period || !canExecutePayPeriodAction(user, period.stage, period.createdByUserId)) {
       return;
     }
-
-    const [yearStr, monthStr] = targetPeriod.periodKey.split("-");
-    const tahunPeriode = Number(yearStr);
-    const bulanPeriode = Number(monthStr);
-    const periodRows = backendPayrolls.filter(
-      (r) =>
-        r.tahun_periode === tahunPeriode && r.bulan_periode === bulanPeriode,
-    );
-
-    if (targetPeriod.stage === "Perlu Perhitungan") {
-      if (employees.length === 0) {
-        throw new Error("Belum ada data karyawan untuk dihitung.");
-      }
-      for (const emp of employees) {
-        await penggajianApi.generatePayrollDraft({
-          id_karyawan: Number(emp.id),
-          bulan_periode: bulanPeriode,
-          tahun_periode: tahunPeriode,
+    setPayrollActionPending(true);
+    setPayrollNotice(null);
+    try {
+      const result = await advancePayPeriod(period, payrollRows);
+      if (result.failed.length === 0 && result.ok === 0) {
+        setPayrollNotice({ tone: "info", text: "Tidak ada data yang perlu diproses pada tahap ini." });
+      } else if (result.failed.length === 0) {
+        setPayrollNotice({ tone: "info", text: `${result.ok} data penggajian berhasil diproses dan tersimpan.` });
+      } else {
+        const detail = result.failed
+          .slice(0, 5)
+          .map((f) => `${f.label}: ${f.error}`)
+          .join(" · ");
+        setPayrollNotice({
+          tone: "error",
+          text: `${result.ok} berhasil, ${result.failed.length} gagal. ${detail}${result.failed.length > 5 ? " · …" : ""}`,
         });
       }
-    } else if (targetPeriod.stage === "Menunggu Persetujuan") {
-      for (const row of periodRows.filter((r) => r.status === "Draft")) {
-        await penggajianApi.approvePayroll(row.id_penggajian);
-      }
-    } else if (targetPeriod.stage === "Menunggu Pencairan") {
-      for (const row of periodRows.filter((r) => r.status === "Disetujui")) {
-        await penggajianApi.payPayroll(row.id_penggajian, {
-          tgl_bayar: new Date().toISOString().slice(0, 10),
-          akun_beban_gaji_id: 1,
-          akun_kas_bank_id: 2,
-        });
-      }
-    } else if (targetPeriod.stage === "Menunggu Posting Jurnal") {
-      for (const j of backendJurnals.filter(
-        (jr) => jr.status_posting !== "Posted",
-      )) {
-        await penggajianApi.postJurnal(j.id_jurnal);
-      }
+    } catch (err) {
+      setPayrollNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Tindakan penggajian gagal",
+      });
+    } finally {
+      await reloadPayroll();
+      setPayrollActionPending(false);
     }
-
-    await loadPenggajianData();
   }
 
   // Filtered lists
@@ -512,16 +559,6 @@ export function PenggajianView({
         aria-labelledby={`penggajian-tab-${activeTab}`}
         className={styles.page}
       >
-        {loadError && (
-          <div className={styles.drawerNotice} role="alert">
-            Gagal menyinkronkan data penggajian dari backend: {loadError}
-          </div>
-        )}
-        {loading && employees.length === 0 && (
-          <div className={styles.drawerNotice} role="status">
-            Memuat data siklus penggajian dari server...
-          </div>
-        )}
         {/* 1. RINGKASAN */}
         {activeTab === "ringkasan" && (
           <>
@@ -708,6 +745,11 @@ export function PenggajianView({
         {/* 2. KARYAWAN */}
         {activeTab === "karyawan" && (
           <>
+            {masterNotice && (
+              <div className={styles.drawerNotice} role="status" aria-live="polite">
+                {masterNotice}
+              </div>
+            )}
             <div className={styles.toolbar}>
               <label className={styles.searchBox}>
                 <Search aria-hidden />
@@ -849,6 +891,11 @@ export function PenggajianView({
         {/* 3. ABSENSI & KINERJA */}
         {activeTab === "absensi-kinerja" && (
           <>
+            {masterNotice && (
+              <div className={styles.drawerNotice} role="status" aria-live="polite">
+                {masterNotice}
+              </div>
+            )}
             <div className={styles.filterBar}>
               <div
                 className={styles.subViewSwitch}
@@ -897,6 +944,15 @@ export function PenggajianView({
 
             {subView === "absensi" ? (
               <>
+                {canReviewAtt && (
+                  <AttendanceRecapForm
+                    key={selectedPeriodKey}
+                    employees={employees}
+                    periodKey={selectedPeriodKey}
+                    periodLabel={selectedPeriodLabel}
+                    onSubmit={handleSaveAttendanceRecap}
+                  />
+                )}
                 <AttendanceOvertimeBreakdown
                   records={periodAttendance}
                   periodLabel={selectedPeriodLabel}
@@ -1041,6 +1097,15 @@ export function PenggajianView({
                   </p>
                 </div>
               </div>
+              {(payrollLoading || payrollActionPending || payrollNotice) && (
+                <div className={styles.drawerNotice} role="status" aria-live="polite">
+                  {payrollActionPending
+                    ? "Memproses tindakan penggajian ke server…"
+                    : payrollLoading
+                      ? "Memuat data penggajian dari server…"
+                      : payrollNotice?.text}
+                </div>
+              )}
 
               <div
                 className={styles.tableWrap}
@@ -1145,7 +1210,7 @@ export function PenggajianView({
                 <div className={styles.journalActions}>
                   {activeDetailPeriod.journalNumber && canSeeGl && (
                     <Link
-                      href={`/finance/journals?search=${encodeURIComponent(activeDetailPeriod.journalNumber)}`}
+                      href={"/reports?cycle=penggajian&view=jurnal&doc=payroll-accrual"}
                       className={styles.secondaryButton}
                     >
                       Lihat Jurnal {activeDetailPeriod.journalNumber}
@@ -1389,7 +1454,7 @@ export function PenggajianView({
 
                   {activeDetailPeriod.journalNumber && canSeeGl ? (
                     <Link
-                      href={`/finance/journals?search=${encodeURIComponent(activeDetailPeriod.journalNumber)}`}
+                      href={"/reports?cycle=penggajian&view=jurnal&doc=payroll-accrual"}
                       className={styles.secondaryButton}
                     >
                       Buka Jurnal di Buku Besar

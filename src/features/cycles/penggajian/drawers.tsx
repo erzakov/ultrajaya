@@ -31,6 +31,7 @@ import {
   type SubStageStatus,
   type TaskQueueStatus,
 } from "./data";
+import { DEPARTEMEN_OPTIONS } from "./payroll-api";
 import styles from "./penggajian.module.css";
 
 function DrawerShell({
@@ -168,7 +169,7 @@ export function CreateEmployeeDrawer({
 }) {
   const canManage = canManageEmployees(user);
   const [name, setName] = useState("");
-  const [department, setDepartment] = useState("Produksi UHT");
+  const [department, setDepartment] = useState<string>(DEPARTEMEN_OPTIONS[2].name);
   const [roleTitle, setRoleTitle] = useState("Operator Proses UHT");
   const [employmentType, setEmploymentType] = useState<EmploymentType>("Tetap");
   const [baseSalaryInput, setBaseSalaryInput] = useState("7000000");
@@ -268,14 +269,11 @@ export function CreateEmployeeDrawer({
                 onChange={(e) => setDepartment(e.target.value)}
                 disabled={!canManage}
               >
-                <option value="Produksi UHT">Produksi UHT</option>
-                <option value="Quality Control">Quality Control</option>
-                <option value="Gudang & Logistik">Gudang &amp; Logistik</option>
-                <option value="Teknik & Utilitas">Teknik &amp; Utilitas</option>
-                <option value="Keuangan & Akuntansi">
-                  Keuangan &amp; Akuntansi
-                </option>
-                <option value="HR & Umum">HR &amp; Umum</option>
+                {DEPARTEMEN_OPTIONS.map((d) => (
+                  <option key={d.id} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
               </select>
             </label>
             <label>
@@ -1270,7 +1268,7 @@ export function PayPeriodActionDrawer({
         <div className={styles.drawerActions}>
           {period.journalNumber && canSeeGl && (
             <Link
-              href={`/finance/journals?search=${encodeURIComponent(period.journalNumber)}`}
+              href={"/reports?cycle=penggajian&view=jurnal&doc=payroll-accrual"}
               className={styles.secondaryButton}
             >
               Buka Jurnal {period.journalNumber} di Buku Besar

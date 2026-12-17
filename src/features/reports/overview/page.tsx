@@ -157,6 +157,7 @@ const DOCUMENTS: Record<
         description:
           "Akrual beban gaji dan kontribusi BPJS yang ditanggung perusahaan.",
         href: "/cycles/penggajian?tab=penggajian",
+        journalSources: ["PENGGAJIAN_AKRUAL"],
       },
       {
         key: "payroll-payment",
@@ -164,6 +165,7 @@ const DOCUMENTS: Record<
         description:
           "Pencatatan pembayaran gaji kepada karyawan.",
         href: "/cycles/penggajian?tab=penggajian",
+        journalSources: ["PENGGAJIAN_PEMBAYARAN"],
       },
       {
         key: "tax-bpjs-remittance",
@@ -205,16 +207,32 @@ function ReportDocumentPanel({
   );
 }
 
-export function ReportsPage({ user }: { user: User }) {
+export function ReportsPage({
+  user,
+  initialCycle: requestedCycle,
+  initialView,
+  initialDocument,
+}: {
+  user: User;
+  initialCycle?: string;
+  initialView?: string;
+  initialDocument?: string;
+}) {
   const allowedCycles =
     user.role === "FINANCE_STAFF"
       ? CYCLES
       : CYCLES.filter((cycle) => canViewCycle(user, cycle.key));
-  const initialCycle = allowedCycles[0]?.key ?? "pendapatan";
+  // Deep link opsional, mis. /reports?cycle=penggajian&view=jurnal&doc=payroll-accrual
+  const initialCycle =
+    allowedCycles.find((cycle) => cycle.key === requestedCycle)?.key ??
+    allowedCycles[0]?.key ??
+    "pendapatan";
+  const initialMode: ViewMode = initialView === "jurnal" ? "jurnal" : "laporan";
   const [activeCycle, setActiveCycle] = useState<CycleKey>(initialCycle);
-  const [viewMode, setViewMode] = useState<ViewMode>("laporan");
+  const [viewMode, setViewMode] = useState<ViewMode>(initialMode);
   const [activeDocument, setActiveDocument] = useState(
-    DOCUMENTS[initialCycle].laporan[0].key,
+    DOCUMENTS[initialCycle][initialMode].find((d) => d.key === initialDocument)
+      ?.key ?? DOCUMENTS[initialCycle][initialMode][0].key,
   );
 
   const visibleCycle = allowedCycles.some(
