@@ -239,7 +239,10 @@ export function ReportsPage({
 }) {
   // Semua Finance (staf & Manager Finance) boleh melihat seluruh laporan
   // dan jurnal; peran lain hanya siklus yang ditugaskan.
-  const isFinance = user.finance === true || user.role === "FINANCE_STAFF";
+  const isFinance =
+    user.finance === true ||
+    user.financeReader === true ||
+    user.role === "FINANCE_STAFF";
   const allowedCycles = isFinance
     ? CYCLES
     : CYCLES.filter((cycle) => canViewCycle(user, cycle.key));

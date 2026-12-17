@@ -200,6 +200,7 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
       finance:
         parsedRole.data === "FINANCE_STAFF" ||
         hasBackendTaxRead(data.assignments),
+      financeReader: data.finance_reader === true,
     };
   } catch (error) {
     console.error("Get Current User Error:", error);
