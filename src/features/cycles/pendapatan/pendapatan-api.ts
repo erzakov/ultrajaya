@@ -168,6 +168,13 @@ export interface BackendSalesOrder {
   creditApproval?: { decision?: string; notes?: string | null } | null;
 }
 
+export interface BackendDeliveryOrder {
+  doId: number;
+  doNumber: string;
+  salesOrderId: number;
+  deliveryStatus: string;
+}
+
 export interface BackendInvoice {
   invoiceId: number;
   invoiceNumber: string;
@@ -294,6 +301,31 @@ export const pendapatanApi = {
     body: { expectedVersion: number; decision: "APPROVED" | "REJECTED"; notes?: string },
   ) =>
     request<BackendSalesOrder>(`sales-orders/${soId}/credit-approval`, {
+      method: "POST",
+      idempotent: true,
+      body: JSON.stringify(body),
+    }),
+  confirmSalesOrder: (soId: number, body: { expectedVersion: number }) =>
+    request<BackendSalesOrder>(`sales-orders/${soId}/confirm`, {
+      method: "POST",
+      idempotent: true,
+      body: JSON.stringify(body),
+    }),
+  deliveryOrdersBySalesOrder: (soId: number) =>
+    request<{ items: BackendDeliveryOrder[]; total: number }>(
+      `delivery-orders?salesOrderId=${encodeURIComponent(String(soId))}&limit=100`,
+    ),
+  signDeliveryOrder: (
+    doId: number,
+    body: { receiverName: string; signedDoDate?: string; proofUrl?: string },
+  ) =>
+    request<BackendDeliveryOrder>(`delivery-orders/${doId}/sign`, {
+      method: "POST",
+      idempotent: true,
+      body: JSON.stringify(body),
+    }),
+  createInvoice: (body: { salesOrderId: number; deliveryOrderIds: number[]; notes?: string }) =>
+    request<BackendInvoice>("invoices", {
       method: "POST",
       idempotent: true,
       body: JSON.stringify(body),
@@ -449,11 +481,21 @@ export function mapCustomer(c: BackendCustomer): CustomerRecord {
   };
 }
 
+/** Persetujuan diskon & kredit sudah tuntas (atau tidak diperlukan). */
+function approvalsCleared(so: BackendSalesOrder): boolean {
+  const discountPending =
+    so.discountAuthorization?.authStatus === "PENDING";
+  const creditPending =
+    so.creditStatus === "PENDING" || so.creditStatus === "ON_HOLD";
+  return !discountPending && !creditPending && so.creditStatus !== "REJECTED";
+}
+
 export function mapOrderStatus(so: BackendSalesOrder): OrderStatus {
   switch (so.orderStatus) {
     case "DRAFT":
     case "PENDING_APPROVAL":
-      return "Menunggu verifikasi";
+      // SO tanpa persetujuan tertunda tinggal dikonfirmasi gudang bersama cek stok.
+      return approvalsCleared(so) ? "Perlu cek stok" : "Menunggu verifikasi";
     case "CONFIRMED":
       return so.stockChecks && so.stockChecks.length > 0
         ? "Siap dikirim"
@@ -493,6 +535,16 @@ export function mapSalesOrder(so: BackendSalesOrder): MappedSalesOrder {
   const items = so.items ?? [];
   const itemCount = items.length;
   const paymentMethod = so.paymentMethod === "TUNAI" ? "TUNAI" : "KREDIT";
+  const followUp: SalesOrderItem["followUp"] =
+      so.orderStatus === "DRAFT" || so.orderStatus === "PENDING_APPROVAL"
+        ? status === "Perlu cek stok"
+          ? "CONFIRM"
+          : null
+        : so.orderStatus === "PROCESSING"
+          ? "SIGN_DO"
+          : so.orderStatus === "DELIVERED" && paymentMethod === "KREDIT"
+            ? "ISSUE_INVOICE"
+            : null;
   const formattedLines = items
     .map((item) => {
       const label = item.productName || `Produk #${item.productId}`;
@@ -514,7 +566,12 @@ export function mapSalesOrder(so: BackendSalesOrder): MappedSalesOrder {
     dateLabel: formatIndoDate(so.soDate),
     amount: minorToRupiah(so.totalAmount),
     status,
-    actionLabel: actionLabelForStatus(status),
+    actionLabel:
+      followUp === "SIGN_DO"
+        ? "Konfirmasi diterima"
+        : followUp === "ISSUE_INVOICE"
+          ? "Terbitkan faktur"
+          : actionLabelForStatus(status),
     warehouse: so.warehouseName || "Gudang Jadi Cimahi",
     itemsSummary:
       itemCount > 0 ? formattedLines : `Sales Order ${so.soNumber}`,
@@ -530,7 +587,25 @@ export function mapSalesOrder(so: BackendSalesOrder): MappedSalesOrder {
       status === "Siap dikirim" || status === "Dikirim"
         ? "Stok terverifikasi dan siap diproses."
         : "Menunggu verifikasi ketersediaan stok.",
+    followUp,
   };
+}
+
+/** Faktur yang sudah terbit untuk SO menghapus langkah "Terbitkan faktur". */
+export function withInvoiceFollowUp(
+  orders: MappedSalesOrder[],
+  invoices: Array<{ soId?: number | null; status?: string }>,
+): MappedSalesOrder[] {
+  const invoiced = new Set(
+    invoices
+      .filter((inv) => inv.soId != null)
+      .map((inv) => Number(inv.soId)),
+  );
+  return orders.map((order) =>
+    order.followUp === "ISSUE_INVOICE" && invoiced.has(order.soId)
+      ? { ...order, followUp: null }
+      : order,
+  );
 }
 
 export interface MappedInvoice extends InvoiceRecord {
