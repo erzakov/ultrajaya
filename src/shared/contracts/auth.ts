@@ -27,6 +27,11 @@ export interface User {
   role: Role;
   active: boolean;
   assignments: CycleAssignment[];
+  /**
+   * Anggota Keuangan: Finance Staff, atau manager dengan duty perpajakan
+   * `tax:read` (Manager Finance). Boleh melihat semua laporan, jurnal & pajak.
+   */
+  finance?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

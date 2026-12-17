@@ -88,6 +88,7 @@ const DOCUMENTS: Record<
         description:
           "Jurnal pembelian bahan/barang dan pencatatan kewajiban kepada pemasok.",
         href: "/cycles/pengeluaran?tab=pembelian",
+        journalSources: ["TRANSAKSI_UTANG", "PENGUJIAN"],
       },
       {
         key: "cash-disbursement-journal",
@@ -95,6 +96,7 @@ const DOCUMENTS: Record<
         description:
           "Jurnal pembayaran utang pemasok dan transaksi pengeluaran kas.",
         href: "/cycles/pengeluaran?tab=utang",
+        journalSources: ["PEMBAYARAN"],
       },
     ],
   },
@@ -172,7 +174,9 @@ const DOCUMENTS: Record<
         title: "Jurnal Setoran Pajak & BPJS",
         description:
           "Pencatatan setoran PPh 21 dan kewajiban BPJS.",
-        href: "/cycles/penggajian?tab=penggajian",
+        href: "/tax",
+        // Setoran PPh 21 & BPJS belum membentuk jurnal otomatis; rinciannya ada di menu Pajak.
+        journalSources: [],
       },
     ],
   },
@@ -181,9 +185,13 @@ const DOCUMENTS: Record<
 function ReportDocumentPanel({
   cycleTitle,
   document,
+  canOpenJournal,
+  onOpenJournal,
 }: {
   cycleTitle: string;
   document: ReportDocument;
+  canOpenJournal: boolean;
+  onOpenJournal: () => void;
 }) {
   return (
     <section className={productionStyles.card}>
@@ -192,15 +200,26 @@ function ReportDocumentPanel({
           <h2 className={productionStyles.cardTitle}>{document.title}</h2>
           <p>{document.description}</p>
         </div>
-        <Link href={document.href} className={productionStyles.secondaryButton}>
-          Buka modul
-        </Link>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {canOpenJournal && (
+            <button
+              type="button"
+              className={productionStyles.secondaryButton}
+              onClick={onOpenJournal}
+            >
+              Lihat jurnal terkait
+            </button>
+          )}
+          <Link href={document.href} className={productionStyles.primaryButton}>
+            Buka laporan di Siklus {cycleTitle}
+          </Link>
+        </div>
       </div>
       <div className={productionStyles.drawerNotice}>
         <p>
           {document.placeholder
-            ? "Rekap penggajian belum tersedia sebagai laporan terpisah."
-            : `Data ${document.title} dikelola pada modul Siklus ${cycleTitle}.`}
+            ? `Rekap penggajian per periode (bruto, potongan, PPh 21, BPJS, dan gaji bersih) ditampilkan pada tab Penggajian di Siklus ${cycleTitle}.`
+            : `Data ${document.title} terbaru dihitung langsung dari transaksi pada modul Siklus ${cycleTitle}. Tekan tombol di atas untuk membukanya.`}
         </p>
       </div>
     </section>
@@ -218,10 +237,12 @@ export function ReportsPage({
   initialView?: string;
   initialDocument?: string;
 }) {
-  const allowedCycles =
-    user.role === "FINANCE_STAFF"
-      ? CYCLES
-      : CYCLES.filter((cycle) => canViewCycle(user, cycle.key));
+  // Semua Finance (staf & Manager Finance) boleh melihat seluruh laporan
+  // dan jurnal; peran lain hanya siklus yang ditugaskan.
+  const isFinance = user.finance === true || user.role === "FINANCE_STAFF";
+  const allowedCycles = isFinance
+    ? CYCLES
+    : CYCLES.filter((cycle) => canViewCycle(user, cycle.key));
   // Deep link opsional, mis. /reports?cycle=penggajian&view=jurnal&doc=payroll-accrual
   const initialCycle =
     allowedCycles.find((cycle) => cycle.key === requestedCycle)?.key ??
@@ -366,16 +387,40 @@ export function ReportsPage({
                   <ReportDocumentPanel
                     cycleTitle={cycleInfo.title}
                     document={selectedDocument}
+                    canOpenJournal={isFinance}
+                    onOpenJournal={() => selectViewMode("jurnal")}
+                  />
+                ) : isFinance ? (
+                  <JournalsView
+                    key={`${visibleCycle}-${selectedDocument.key}`}
+                    cycle={visibleCycle}
+                    sources={selectedDocument.journalSources}
+                    documentTitle={selectedDocument.title}
                   />
                 ) : (
-                  user.role === "FINANCE_STAFF" && (
-                    <JournalsView
-                      key={`${visibleCycle}-${selectedDocument.key}`}
-                      cycle={visibleCycle}
-                      sources={selectedDocument.journalSources}
-                      documentTitle={selectedDocument.title}
-                    />
-                  )
+                  <section className={productionStyles.card}>
+                    <div className={productionStyles.cardHeader}>
+                      <div className={productionStyles.cardTitleGroup}>
+                        <h2 className={productionStyles.cardTitle}>
+                          {selectedDocument.title}
+                        </h2>
+                        <p>{selectedDocument.description}</p>
+                      </div>
+                      <Link
+                        href={selectedDocument.href}
+                        className={productionStyles.primaryButton}
+                      >
+                        Buka Siklus {cycleInfo.title}
+                      </Link>
+                    </div>
+                    <div className={productionStyles.drawerNotice}>
+                      <p>
+                        Buku jurnal hanya dapat dibuka oleh Finance (staf dan
+                        Manager Finance). Transaksi sumbernya tetap dapat
+                        dilihat pada modul siklus.
+                      </p>
+                    </div>
+                  </section>
                 )}
               </div>
             )}

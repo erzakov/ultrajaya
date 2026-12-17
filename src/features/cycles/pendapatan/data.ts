@@ -1,7 +1,8 @@
 export type PendapatanTab = "ringkasan" | "pesanan" | "piutang";
 
 export type PeriodOption = "30d" | "7d" | "90d";
-export type ReceivablesDateOption = "2026-11-16" | "2026-11-30" | "2026-10-31";
+/** Tanggal posisi piutang (YYYY-MM-DD), dipilih lewat kalender. */
+export type ReceivablesDateOption = string;
 
 export type TaskStatus = "Sedang berjalan" | "Perlu ditinjau" | "Belum dimulai";
 export type OrderStatus =

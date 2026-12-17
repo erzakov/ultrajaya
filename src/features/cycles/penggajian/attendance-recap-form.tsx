@@ -13,6 +13,7 @@ export function AttendanceRecapForm({
   periodKey,
   periodLabel,
   onSubmit,
+  onAutoFill,
 }: {
   employees: EmployeeRecord[];
   periodKey: PayrollPeriodKey;
@@ -24,7 +25,9 @@ export function AttendanceRecapForm({
     overtimeHours: number;
     shiftLabel: string;
   }) => Promise<boolean>;
+  onAutoFill?: () => Promise<void>;
 }) {
+  const [autoPending, setAutoPending] = useState(false);
   const [employeeId, setEmployeeId] = useState("");
   const [hoursWorked, setHoursWorked] = useState("176");
   const [overtimeHours, setOvertimeHours] = useState("0");
@@ -67,9 +70,27 @@ export function AttendanceRecapForm({
           </h2>
           <p className={styles.cardSubtitle}>
             Rekap jam kerja dan jam lembur (SPKL) per karyawan. Rekap yang belum
-            diverifikasi dapat diinput ulang untuk koreksi.
+            diverifikasi dapat diinput ulang untuk koreksi. Tombol Isi Otomatis
+            mengisi semua karyawan aktif (hari kerja × 8 jam, lembur dari SPKL).
           </p>
         </div>
+        {onAutoFill && (
+          <button
+            type="button"
+            className={styles.primaryButton}
+            disabled={autoPending}
+            onClick={async () => {
+              setAutoPending(true);
+              try {
+                await onAutoFill();
+              } finally {
+                setAutoPending(false);
+              }
+            }}
+          >
+            {autoPending ? "Mengisi…" : "Isi Otomatis Semua Karyawan"}
+          </button>
+        )}
       </div>
       <form
         onSubmit={handleSubmit}

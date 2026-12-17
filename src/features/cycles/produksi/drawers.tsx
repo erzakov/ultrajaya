@@ -1018,8 +1018,36 @@ export function HppBatchDrawer({
   const [overheadCostInput, setOverheadCostInput] = useState(
     batch ? String(batch.overheadCost) : "0",
   );
+  const [autoHppLoading, setAutoHppLoading] = useState(false);
+  const [autoHppInfo, setAutoHppInfo] = useState("");
 
   if (!batch) return null;
+
+  // HPP otomatis: biaya bahan dari BOM × hasil produksi × harga standar bahan,
+  // TKL & BOP dari tarif standar. Finance cukup meninjau lalu menyimpan.
+  async function fillHppAutomatically(batchId: string) {
+    setAutoHppLoading(true);
+    setAutoHppInfo("");
+    try {
+      const response = await fetch(
+        `/api/backend/produksi/batches/${encodeURIComponent(batchId)}/hpp/biaya`,
+        { credentials: "same-origin", cache: "no-store" },
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Gagal menghitung HPP otomatis.");
+      const data = result.data ?? {};
+      setMaterialCostInput(String(data.material_cost ?? 0));
+      setLaborCostInput(String(data.labor_cost ?? 0));
+      setOverheadCostInput(String(data.overhead_cost ?? 0));
+      setAutoHppInfo(
+        `HPP otomatis: Rp${Number(data.hpp_per_unit ?? 0).toLocaleString("id-ID")} per unit dari total Rp${Number(data.total_biaya_produksi ?? 0).toLocaleString("id-ID")}. Periksa lalu simpan.`,
+      );
+    } catch (error) {
+      setAutoHppInfo(error instanceof Error ? error.message : "Gagal menghitung HPP otomatis.");
+    } finally {
+      setAutoHppLoading(false);
+    }
+  }
 
   const canReviewHpp = can(user, "production_costs:review");
   const isReviewable =
@@ -1134,8 +1162,9 @@ export function HppBatchDrawer({
           <div className={styles.drawerSection}>
             <h3>Input Komponen Biaya oleh Finance</h3>
             <p className={styles.drawerNotice}>
-              Masukkan biaya aktual untuk batch ini. HPP per {batch.unit} dihitung otomatis
-              dari total biaya dibagi kuantitas hasil produksi.
+              Tekan <strong>Hitung Otomatis dari BOM</strong> untuk mengisi biaya bahan
+              (BOM × hasil produksi × harga standar), tenaga kerja, dan overhead. HPP per{" "}
+              {batch.unit} dihitung otomatis dari total biaya dibagi kuantitas hasil produksi.
             </p>
             <div className={styles.drawerForm}>
               <label>
@@ -1171,7 +1200,20 @@ export function HppBatchDrawer({
                   disabled={!canReviewHpp}
                 />
               </label>
+              {autoHppInfo && (
+                <p className={styles.drawerNotice} role="status">
+                  {autoHppInfo}
+                </p>
+              )}
               <div className={styles.drawerActions}>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  disabled={!canReviewHpp || autoHppLoading}
+                  onClick={() => void fillHppAutomatically(batch.id)}
+                >
+                  {autoHppLoading ? "Menghitung..." : "Hitung Otomatis dari BOM"}
+                </button>
                 <button
                   type="button"
                   className={styles.primaryButton}

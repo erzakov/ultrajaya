@@ -135,7 +135,7 @@ export const DUTY_CATALOG = [
   {
     key: "cycle:read",
     cycle: "produksi",
-    label: "Lihat siklus produksi",
+    label: "Melihat siklus dan informasi produksi",
     roles: [...OPS, ...FIN, ...MAN],
   },
   {
@@ -171,7 +171,7 @@ export const DUTY_CATALOG = [
   {
     key: "production_costs:review",
     cycle: "produksi",
-    label: "Hitung dan tinjau HPP",
+    label: "Meninjau biaya produksi",
     roles: [...FIN, ...MAN],
   },
   {
