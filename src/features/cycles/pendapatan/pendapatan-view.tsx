@@ -28,6 +28,7 @@ import {
   mapInvoice,
   mapProduct,
   mapSalesOrder,
+  withInvoiceFollowUp,
   mapWarehouse,
   minorToRupiah,
   pendapatanApi,
@@ -136,7 +137,12 @@ export function PendapatanView({
     }
 
     if (soRes.status === "fulfilled") {
-      setOrders(soRes.value.items.map(mapSalesOrder));
+      const mappedOrders = soRes.value.items.map(mapSalesOrder);
+      setOrders(
+        invRes.status === "fulfilled"
+          ? withInvoiceFollowUp(mappedOrders, invRes.value.items)
+          : mappedOrders,
+      );
     } else {
       errors.push(soRes.reason?.message || "Gagal memuat Sales Order");
     }
@@ -319,6 +325,7 @@ export function PendapatanView({
     let currentVersion = detail.version ?? target.version;
 
     if (target.status === "Menunggu verifikasi") {
+      // Manajer hanya memutus persetujuan yang memang tertunda.
       if (detail.discountAuthorization?.authStatus === "PENDING") {
         const afterDiscount = await pendapatanApi.approveDiscount(target.soId, {
           expectedVersion: currentVersion,
@@ -327,12 +334,24 @@ export function PendapatanView({
         });
         currentVersion = afterDiscount.version ?? currentVersion + 1;
       }
-      await pendapatanApi.approveCredit(target.soId, {
-        expectedVersion: currentVersion,
-        decision: "APPROVED",
-        notes: "Kredit disetujui melalui UI",
-      });
+      if (detail.creditStatus === "PENDING") {
+        await pendapatanApi.approveCredit(target.soId, {
+          expectedVersion: currentVersion,
+          decision: "APPROVED",
+          notes: "Kredit disetujui melalui UI",
+        });
+      }
     } else if (target.status === "Perlu cek stok") {
+      // SO yang belum dikonfirmasi (DRAFT/PENDING_APPROVAL) dikonfirmasi dulu,
+      // lalu stoknya diverifikasi gudang.
+      if (
+        detail.orderStatus === "DRAFT" ||
+        detail.orderStatus === "PENDING_APPROVAL"
+      ) {
+        await pendapatanApi.confirmSalesOrder(target.soId, {
+          expectedVersion: currentVersion,
+        });
+      }
       await pendapatanApi.verifyStock(target.soId, {
         notes: "Stok terverifikasi melalui UI",
       });
@@ -350,6 +369,35 @@ export function PendapatanView({
         },
         items,
         notes: `Pengiriman ${target.warehouse}`,
+      });
+    } else if (target.followUp === "SIGN_DO") {
+      const { items: deliveryOrders } =
+        await pendapatanApi.deliveryOrdersBySalesOrder(target.soId);
+      const inTransit = deliveryOrders.filter(
+        (d) => d.deliveryStatus === "IN_TRANSIT" || d.deliveryStatus === "DISPATCHED",
+      );
+      if (inTransit.length === 0) {
+        throw new Error("Tidak ada Delivery Order yang menunggu konfirmasi penerimaan.");
+      }
+      for (const deliveryOrder of inTransit) {
+        await pendapatanApi.signDeliveryOrder(deliveryOrder.doId, {
+          receiverName: target.customerName,
+          proofUrl: `ui://tanda-terima/${deliveryOrder.doNumber}`,
+        });
+      }
+    } else if (target.followUp === "ISSUE_INVOICE") {
+      const { items: deliveryOrders } =
+        await pendapatanApi.deliveryOrdersBySalesOrder(target.soId);
+      const signed = deliveryOrders
+        .filter((d) => d.deliveryStatus === "SIGNED" || d.deliveryStatus === "DELIVERED")
+        .map((d) => d.doId);
+      if (signed.length === 0) {
+        throw new Error("Belum ada Delivery Order yang sudah diterima pelanggan.");
+      }
+      await pendapatanApi.createInvoice({
+        salesOrderId: target.soId,
+        deliveryOrderIds: signed,
+        notes: `Faktur penjualan ${target.number}`,
       });
     }
 

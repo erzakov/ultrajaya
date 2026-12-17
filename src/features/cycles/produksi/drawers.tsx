@@ -380,7 +380,7 @@ const canReleaseOrder = can(user, "production_orders:write");
     <button
       type="button"
       className={styles.primaryButton}
-      disabled={!can(user, "ppic:manage")}
+      disabled={!can(user, "ppic:manage") && !can(user, "requests:verify")}
       onClick={() => {
         onConfirmMaterials(order.id);
         onOpenChange(false);

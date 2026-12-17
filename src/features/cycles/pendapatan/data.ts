@@ -71,6 +71,13 @@ export interface SalesOrderItem {
   itemsSummary: string;
   creditNote: string;
   stockNote: string;
+  /**
+   * Langkah lanjutan SO yang tidak punya status tampilan sendiri:
+   * CONFIRM = persetujuan sudah lengkap, SO perlu dikonfirmasi gudang;
+   * SIGN_DO = DO sudah dikirim, tunggu konfirmasi barang diterima;
+   * ISSUE_INVOICE = barang diterima, faktur penjualan kredit belum terbit.
+   */
+  followUp?: "CONFIRM" | "SIGN_DO" | "ISSUE_INVOICE" | null;
 }
 
 export interface AgingBucketRow {

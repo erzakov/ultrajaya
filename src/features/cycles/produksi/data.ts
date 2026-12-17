@@ -1634,7 +1634,6 @@ export function mapProductionBatchFromApi(
     "status_persetujuan",
   );
 
-  const hasRecordedCosts = relationExists(costsRaw);
   const actualQuantity = readNumberOrFallback(
     item,
     ["actual_quantity", "actual_qty"],
@@ -1648,8 +1647,10 @@ export function mapProductionBatchFromApi(
   const hppAuditStatus: HppAuditStatus =
     hppStatusRaw === "Terverifikasi Audit"
       ? "Terverifikasi Audit"
-      : actualQuantity > 0 && (hasRecordedCosts || relationExists(hppRaw))
-        ? "Perlu tinjauan HPP"
+      : actualQuantity > 0
+        ? // Setelah hasil produksi dicatat, HPP bisa dihitung (otomatis dari BOM)
+          // tanpa menunggu biaya diinput manual.
+          "Perlu tinjauan HPP"
         : "Menunggu penyelesaian batch";
 
   const hppControllerNote =

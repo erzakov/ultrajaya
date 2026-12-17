@@ -424,6 +424,7 @@ export function OrderDetailDrawer({
     can(user, "sales_orders:approve") && order?.createdByUserId !== user.id;
   const canCheckStock = can(user, "stock:verify");
   const canIssueDo = can(user, "dispatches:write");
+  const canIssueInvoice = can(user, "customer_invoices:write");
 
   const nextAction: {
     label: string;
@@ -440,7 +441,10 @@ export function OrderDetailDrawer({
         }
       : order.status === "Perlu cek stok"
         ? {
-            label: "Konfirmasi Ketersediaan Stok",
+            label:
+              order.followUp === "CONFIRM"
+                ? "Konfirmasi SO & Ketersediaan Stok"
+                : "Konfirmasi Ketersediaan Stok",
             nextStatus: "Siap dikirim",
             allowed: canCheckStock,
             requiredRole: "Gudang / Logistik",
@@ -452,7 +456,21 @@ export function OrderDetailDrawer({
               allowed: canIssueDo,
               requiredRole: "Gudang / Logistik",
             }
-          : null;
+          : order.followUp === "SIGN_DO"
+            ? {
+                label: "Konfirmasi Barang Diterima Pelanggan",
+                nextStatus: "Dikirim",
+                allowed: canIssueDo,
+                requiredRole: "Gudang / Logistik",
+              }
+            : order.followUp === "ISSUE_INVOICE"
+              ? {
+                  label: "Terbitkan Faktur Penjualan",
+                  nextStatus: "Dikirim",
+                  allowed: canIssueInvoice,
+                  requiredRole: "Finance (Piutang)",
+                }
+              : null;
 
   return (
     <DrawerShell
