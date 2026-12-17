@@ -6,7 +6,7 @@ type RouteContext = {
   params: Promise<{ path: string[] }>;
 };
 
-const DEFAULT_BACKEND_URL = "https://backend-ultrajaya.vercel.app";
+const DEFAULT_BACKEND_URL = "https://backend-sia.vercel.app";
 
 function resolveBackendBaseUrl(): string {
   const rawBaseUrl =
