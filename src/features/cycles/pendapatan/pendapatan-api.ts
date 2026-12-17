@@ -268,10 +268,30 @@ export const pendapatanApi = {
     request<{ items: BackendWarehouse[]; total: number }>("warehouses"),
   customers: () =>
     request<{ items: BackendCustomer[]; total: number }>("customers?limit=100"),
-  salesOrders: () =>
-    request<{ items: BackendSalesOrder[]; total: number }>(
-      "sales-orders?limit=100",
-    ),
+  /**
+   * Semua SO (backend membatasi 100 per halaman dan mengurutkan dari yang
+   * terlama), diurutkan terbaru lebih dulu agar SO baru tampil di atas
+   * Daftar Pesanan.
+   */
+  salesOrders: async () => {
+    const items: BackendSalesOrder[] = [];
+    let cursor: string | null | undefined;
+    for (let page = 0; page < 50; page += 1) {
+      const query = cursor
+        ? `sales-orders?limit=100&cursor=${encodeURIComponent(cursor)}`
+        : "sales-orders?limit=100";
+      const res = await request<{
+        items: BackendSalesOrder[];
+        total: number;
+        nextCursor?: string | null;
+      }>(query);
+      items.push(...res.items);
+      cursor = res.nextCursor;
+      if (!cursor || res.items.length === 0) break;
+    }
+    items.sort((a, b) => Number(b.soId) - Number(a.soId));
+    return { items, total: items.length };
+  },
   salesOrderById: (soId: number) =>
     request<BackendSalesOrder>(`sales-orders/${soId}`),
   createSalesOrder: (body: {
