@@ -13,6 +13,11 @@ export default async function Page() {
     redirect("/settings");
   }
 
+  // Manager Finance (manager dengan duty pajak) langsung ke menu Pajak.
+  if (user.role === "MANAGER_APPROVER" && user.finance === true) {
+    redirect("/tax");
+  }
+
   // Cari siklus pertama yang memang boleh diakses pengguna.
   const firstCycle = CYCLES.find((cycle) =>
     canViewCycle(user, cycle.key),
