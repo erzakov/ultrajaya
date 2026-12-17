@@ -17,6 +17,33 @@ function resolveBackendBaseUrl(): string {
   return rawBaseUrl.trim().replace(/\/+$/, "");
 }
 
+function normalizeSetCookie(rawCookie: string, isHttps: boolean): string {
+  const parts = rawCookie
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0) return rawCookie;
+
+  const [nameValue, ...attrs] = parts;
+  const filteredAttrs = attrs.filter((attr) => {
+    const lower = attr.toLowerCase();
+    return (
+      !lower.startsWith("domain=") &&
+      !lower.startsWith("samesite=") &&
+      !lower.startsWith("path=") &&
+      lower !== "secure"
+    );
+  });
+
+  filteredAttrs.push("Path=/", "SameSite=Lax");
+  if (isHttps) {
+    filteredAttrs.push("Secure");
+  }
+
+  return [nameValue, ...filteredAttrs].join("; ");
+}
+
 async function proxyRequest(
   request: NextRequest,
   context: RouteContext
@@ -57,6 +84,10 @@ async function proxyRequest(
     console.log("PROXY TARGET:", url);
     console.log("PROXY METHOD:", request.method);
 
+    const isHttps =
+      request.nextUrl.protocol === "https:" ||
+      request.headers.get("x-forwarded-proto") === "https";
+
     const response = await fetch(url, options);
 
     const responseHeaders = new Headers();
@@ -66,9 +97,9 @@ async function proxyRequest(
       responseHeaders.set("content-type", responseContentType);
     }
 
-    // Teruskan cookie dari BE ke browser melalui FE
+    // Teruskan cookie dari BE ke browser melalui FE (dinormalisasi untuk domain FE)
     for (const setCookie of response.headers.getSetCookie()) {
-      responseHeaders.append("set-cookie", setCookie);
+      responseHeaders.append("set-cookie", normalizeSetCookie(setCookie, isHttps));
     }
 
     return new NextResponse(await response.text(), {

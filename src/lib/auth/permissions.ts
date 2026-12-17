@@ -61,6 +61,12 @@ export const DUTY_CATALOG = [
     roles: MAN,
   },
   {
+    key: "journals:read",
+    cycle: "pendapatan",
+    label: "Lihat jurnal pendapatan",
+    roles: [...FIN, ...MAN],
+  },
+  {
     key: "cycle:read",
     cycle: "pengeluaran",
     label: "Lihat siklus pengeluaran",
@@ -119,6 +125,12 @@ export const DUTY_CATALOG = [
     cycle: "pengeluaran",
     label: "Setujui purchase order",
     roles: MAN,
+  },
+  {
+    key: "journals:read",
+    cycle: "pengeluaran",
+    label: "Lihat jurnal pengeluaran",
+    roles: [...FIN, ...MAN],
   },
   {
     key: "cycle:read",
