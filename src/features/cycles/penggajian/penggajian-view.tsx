@@ -65,6 +65,7 @@ import {
   fetchEmployees,
   fetchPayrollRows,
   saveAttendanceRecap,
+  autoFillAttendanceRecap,
   updateEmployeeData,
   verifyAttendanceGroup,
   type AdvanceResult,
@@ -388,6 +389,28 @@ export function PenggajianView({
     }
     await reloadMasterData();
     return ok;
+  }
+
+  async function handleAutoFillAttendance() {
+    setMasterNotice(null);
+    try {
+      const result = await autoFillAttendanceRecap(selectedPeriodKey);
+      const saved = result.tersimpan?.length ?? 0;
+      const skipped = result.dilewati ?? [];
+      setMasterNotice(
+        `Absensi otomatis ${selectedPeriodLabel}: ${saved} karyawan terisi (${result.hari_kerja ?? 0} hari kerja, ${result.jam_kerja_standar ?? 0} jam).` +
+          (skipped.length > 0
+            ? ` ${skipped.length} dilewati: ${skipped
+                .slice(0, 5)
+                .map((item) => `${item.nama ?? "-"} (${item.alasan ?? "-"})`)
+                .join(", ")}.`
+            : "") +
+          " Menunggu verifikasi.",
+      );
+    } catch (err) {
+      setMasterNotice(err instanceof Error ? err.message : "Gagal mengisi absensi otomatis");
+    }
+    await reloadMasterData();
   }
 
   async function handleVerifyAttendance(
@@ -951,6 +974,7 @@ export function PenggajianView({
                     periodKey={selectedPeriodKey}
                     periodLabel={selectedPeriodLabel}
                     onSubmit={handleSaveAttendanceRecap}
+                    onAutoFill={handleAutoFillAttendance}
                   />
                 )}
                 <AttendanceOvertimeBreakdown
@@ -1468,10 +1492,13 @@ export function PenggajianView({
               </div>
             </section>
 
-            <Pph21PayrollPanel
-              user={user}
-              selectedPeriodKey={selectedPeriodKey}
-            />
+            {/* Laporan & setoran PPh 21 hanya untuk Finance (staf & Manager Finance). */}
+            {(user.finance === true || user.role === "FINANCE_STAFF") && (
+              <Pph21PayrollPanel
+                user={user}
+                selectedPeriodKey={selectedPeriodKey}
+              />
+            )}
           </>
         )}
       </div>

@@ -8,6 +8,11 @@ import { DashboardPage } from "@/features/dashboard/overview/page";
 export default async function Page() {
   const user = await requireUser("/dashboard");
 
+  // Admin sistem tidak memakai dashboard siklus: langsung ke Pengaturan.
+  if (user.role === "SYSTEM_ADMIN") {
+    redirect("/settings");
+  }
+
   // Cari siklus pertama yang memang boleh diakses pengguna.
   const firstCycle = CYCLES.find((cycle) =>
     canViewCycle(user, cycle.key),

@@ -587,3 +587,24 @@ export async function saveAttendanceRecap(input: {
     shift_kerja: input.shiftLabel || "Pagi",
   });
 }
+
+/**
+ * Isi otomatis rekap absensi & lembur seluruh karyawan aktif pada periode:
+ * hari kerja Senin–Jumat × 8 jam, lembur dari SPKL yang sudah tercatat.
+ * Rekap yang sudah diverifikasi tidak diubah.
+ */
+export async function autoFillAttendanceRecap(periodKey: PayrollPeriodKey) {
+  const { tahun, bulan } = periodParts(periodKey);
+  const json = (await send("/api/backend/penggajian/absensi/rekap/otomatis", "POST", {
+    bulan,
+    tahun,
+  })) as {
+    data?: {
+      hari_kerja?: number;
+      jam_kerja_standar?: number;
+      tersimpan?: unknown[];
+      dilewati?: Array<{ nama?: string; alasan?: string }>;
+    };
+  };
+  return json.data ?? {};
+}

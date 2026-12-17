@@ -242,7 +242,7 @@ export function CreateRequestDrawer({
   const [materialId, setMaterialId] = useState(materials[0]?.id ?? "");
   const [quantityInput, setQuantityInput] = useState("25000");
   const [productionRef, setProductionRef] = useState("WO-261116-0192");
-  const [requiredDateLabel, setRequiredDateLabel] = useState("2026-12-17");
+  const [requiredDateLabel, setRequiredDateLabel] = useState(() => new Date().toISOString().slice(0, 10));
   const [priority, setPriority] = useState<RequestPriority>("Tinggi");
   const [purpose, setPurpose] = useState(
     "Kebutuhan bahan baku tambahan untuk jadwal produksi UHT pekan keempat November.",
@@ -345,7 +345,7 @@ export function CreateRequestDrawer({
           <label>
             Tanggal Dibutuhkan
             <input
-              type="text"
+              type="date"
               value={requiredDateLabel}
               onChange={(e) => setRequiredDateLabel(e.target.value)}
               disabled={!canCreate || materials.length === 0}

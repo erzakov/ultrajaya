@@ -503,7 +503,7 @@ export const INITIAL_PRODUCTION_ORDERS: readonly ProductionOrderRecord[] = [
       },
       {
         materialId: "mat_cartons",
-        code: "PK-001",
+        code: "RM-006",
         name: "Packaging Cartons 1L Aseptik",
         unit: "pcs",
         requiredQty: 28800,
@@ -539,7 +539,7 @@ export const INITIAL_PRODUCTION_ORDERS: readonly ProductionOrderRecord[] = [
       },
       {
         materialId: "mat_cartons",
-        code: "PK-001",
+        code: "RM-006",
         name: "Packaging Cartons 300ml Aseptik",
         unit: "pcs",
         requiredQty: 43200,
@@ -585,7 +585,7 @@ export const INITIAL_PRODUCTION_ORDERS: readonly ProductionOrderRecord[] = [
       },
       {
         materialId: "mat_cartons",
-        code: "PK-001",
+        code: "RM-006",
         name: "Packaging Cartons 250ml Aseptik",
         unit: "pcs",
         requiredQty: 48000,
@@ -630,7 +630,7 @@ export const INITIAL_PRODUCTION_ORDERS: readonly ProductionOrderRecord[] = [
       },
       {
         materialId: "mat_cartons",
-        code: "PK-001",
+        code: "RM-006",
         name: "Packaging Cartons 1L Aseptik",
         unit: "pcs",
         requiredQty: 19200,
@@ -667,7 +667,7 @@ export const INITIAL_PRODUCTION_ORDERS: readonly ProductionOrderRecord[] = [
       },
       {
         materialId: "mat_cartons",
-        code: "PK-001",
+        code: "RM-006",
         name: "Packaging Cartons 250ml Kacang Ijo",
         unit: "pcs",
         requiredQty: 36000,
@@ -676,7 +676,7 @@ export const INITIAL_PRODUCTION_ORDERS: readonly ProductionOrderRecord[] = [
       },
     ],
     planningNote:
-      "Kekurangan 18.000 pcs kemasan aseptik 250ml desain Sari Kacang Ijo (PK-001). Perlu peninjauan MRP untuk jadwal kedatangan PO PT Kemas Prima.",
+      "Kekurangan 18.000 pcs kemasan aseptik 250ml desain Sari Kacang Ijo (RM-006). Perlu peninjauan MRP untuk jadwal kedatangan PO PT Kemas Prima.",
   },
 ];
 
@@ -993,7 +993,7 @@ export const INITIAL_MRP_SUMMARY: readonly MrpRequirementItem[] = [
   {
     id: "mrp-pk-001",
     materialId: "mat_cartons",
-    code: "PK-001",
+    code: "RM-006",
     name: "Packaging Cartons (Kemasan Aseptik)",
     warehouseName: "Bandung RM",
     unit: "pcs",

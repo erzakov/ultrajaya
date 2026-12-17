@@ -65,6 +65,42 @@ import {
   WarehouseBatchDrawer,
 } from "./drawers";
 import styles from "./produksi.module.css";
+import { BomManager, MATERIAL_UNITS, useBahanMaster } from "./bom-manager";
+
+const PRODUCTION_LINE_OPTIONS = [
+  "Lini Aseptik UHT 1",
+  "Lini Aseptik UHT 2",
+  "Lini Minuman Ringan 1",
+  "Lini Minuman Ringan 2",
+] as const;
+
+const FPBB_PRIORITIES = ["Tinggi", "Normal", "Rendah"] as const;
+
+/** Meminta PPIC memilih lini produksi (1–4); null bila dibatalkan. */
+function promptProductionLine(defaultLine: string): string | null {
+  const list = PRODUCTION_LINE_OPTIONS.map((line, index) => `${index + 1}. ${line}`).join("\n");
+  const defaultIndex = Math.max(0, PRODUCTION_LINE_OPTIONS.indexOf(defaultLine as (typeof PRODUCTION_LINE_OPTIONS)[number])) + 1;
+  const input = window.prompt(`Pilih lini produksi (masukkan nomor):\n${list}`, String(defaultIndex));
+  if (input === null) return null;
+  const line = PRODUCTION_LINE_OPTIONS[Number(input.trim()) - 1];
+  if (!line) {
+    window.alert("Nomor lini produksi tidak valid.");
+    return null;
+  }
+  return line;
+}
+
+/** Meminta kode MPS; kosong berarti dibentuk otomatis oleh sistem. */
+function promptMpsCode(defaultCode: string): string | null {
+  const input = window.prompt("Kode MPS (kosongkan agar dibuat otomatis):", defaultCode);
+  if (input === null) return null;
+  const code = input.trim().toUpperCase();
+  if (code && !/^[A-Z0-9-]{3,60}$/.test(code)) {
+    window.alert("Kode MPS hanya boleh huruf, angka, dan tanda - (3–60 karakter).");
+    return null;
+  }
+  return code;
+}
 
 function normalizeTab(raw?: string): ProduksiTab {
   if (
@@ -422,6 +458,47 @@ export function ProduksiView({
   );
 
   const [creatingPrdFor, setCreatingPrdFor] = useState<number | null>(null);
+  async function editMpsDetails(order: ProductionOrderRecord) {
+    const mpsCode = promptMpsCode(order.mpsCode === "-" ? "" : order.mpsCode);
+    if (mpsCode === null) return;
+    const productionLine = promptProductionLine(order.productionLine);
+    if (productionLine === null) return;
+
+    try {
+      const response = await fetch(
+        `/api/backend/produksi/orders/${encodeURIComponent(order.id)}`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(mpsCode ? { mps_code: mpsCode } : {}),
+            production_line: productionLine,
+          }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.message || "Gagal memperbarui kode MPS dan lini produksi.");
+      }
+      setOrders((current) =>
+        current.map((item) =>
+          item.id === order.id
+            ? {
+                ...item,
+                mpsCode: mpsCode || item.mpsCode,
+                productionLine,
+              }
+            : item,
+        ),
+      );
+    } catch (error) {
+      window.alert(
+        error instanceof Error ? error.message : "Gagal memperbarui kode MPS dan lini produksi.",
+      );
+    }
+  }
+
   async function createPrdFromRencana(
     rencana: RencanaProduksi,
   ) {
@@ -470,6 +547,12 @@ export function ProduksiView({
         ? "Shift 1 (06:00–14:00)"
         : "Shift 2 (14:00–22:00)";
 
+    const productionLine = promptProductionLine(product.defaultLine);
+    if (productionLine === null) return;
+
+    const mpsCode = promptMpsCode("");
+    if (mpsCode === null) return;
+
     setCreatingPrdFor(rencana.id_rencana);
 
     try {
@@ -493,7 +576,8 @@ export function ProduksiView({
             id_order: orderId,
             id_rencana: rencana.id_rencana,
             target_quantity: target,
-            production_line: product.defaultLine,
+            production_line: productionLine,
+            ...(mpsCode ? { mps_code: mpsCode } : {}),
             shift_label: shiftLabel,
             status_order: "Kekurangan bahan",
           }),
@@ -899,7 +983,29 @@ console.log("Hasil mapping Batch Produksi:", mappedBatches);
     details: [{ bahan_id: "", jumlah: "", satuan: "kg" }],
   });
   const canCreateOrderBahan = can(user, "ppic:manage");
-  const selectableMrpItems = mrpItems.filter((material) => material.materialId.trim().length > 0);
+  const { bahan: bahanMaster } = useBahanMaster();
+  // Rincian bahan FPBB memakai seluruh master bahan (kode MRP = kode bahan);
+  // bila master belum termuat, cadangan ke bahan dari MRP.
+  const selectableMrpItems = useMemo(
+    () =>
+      bahanMaster.length > 0
+        ? bahanMaster.map((item) => ({
+            materialId: String(item.bahan_id),
+            code: item.kode_bahan,
+            name: item.nama_bahan,
+            unit: item.satuan,
+          }))
+        : mrpItems
+            .filter((material) => material.materialId.trim().length > 0)
+            .map((material) => ({
+              materialId: material.materialId,
+              code: material.code,
+              name: material.name,
+              unit: material.unit,
+            })),
+    [bahanMaster, mrpItems],
+  );
+  const fpbbMaterialsUnavailable = bahanMaster.length === 0 && (mrpUsingFallback || selectableMrpItems.length === 0);
 
   const fetchOrderBahan = useCallback(async (cursor?: string, append = false) => {
     setOrderBahanLoading(true);
@@ -945,9 +1051,9 @@ async function submitOrderBahan(event: FormEvent<HTMLFormElement>) {
 
   if (!canCreateOrderBahan) return;
 
-  if (mrpUsingFallback || selectableMrpItems.length === 0) {
+  if (fpbbMaterialsUnavailable) {
     setOrderBahanSubmitError(
-      "Data bahan MRP dari backend belum tersedia. Permintaan belum dapat dikirim."
+      "Data bahan dari backend belum tersedia. Permintaan belum dapat dikirim."
     );
     return;
   }
@@ -965,7 +1071,8 @@ async function submitOrderBahan(event: FormEvent<HTMLFormElement>) {
     return {
       bahan_id: bahanId,
       jumlah,
-      satuan: material?.unit ?? detail.satuan,
+      // Satuan dapat diganti PPIC; default dari master bahan.
+      satuan: detail.satuan || material?.unit || "kg",
     };
   });
 
@@ -2475,6 +2582,12 @@ if (!releasedOrder?.linked_batch_number) {
             </div>
             
             
+<BomManager
+  canManage={canManageRencana}
+  bahan={bahanMaster}
+  onCreated={() => void fetchRencanaProduksi()}
+/>
+
 <section className={styles.card}>
   <div className={styles.cardHeader}>
     <h2 className={styles.cardTitle}>Rencana Produksi</h2>
@@ -3010,6 +3123,15 @@ if (!releasedOrder?.linked_batch_number) {
                               >
                                 {actionLabelForOrder(ord.status)}
                               </button>
+                              {canManageRencana && !ordersUsingFallback && (
+                                <button
+                                  type="button"
+                                  className={styles.textLink}
+                                  onClick={() => void editMpsDetails(ord)}
+                                >
+                                  Ubah Kode MPS / Lini
+                                </button>
+                              )}
                             </td>
                           </tr>
                         ))
@@ -3143,7 +3265,7 @@ if (!releasedOrder?.linked_batch_number) {
                   <span className={styles.unitBadge}>{orderBahanTotal} permintaan</span>
                 </div>
                 {canCreateOrderBahan && (
-                  <button type="button" className={styles.primaryButton} disabled={mrpUsingFallback || selectableMrpItems.length === 0} title={mrpUsingFallback ? "Menunggu data bahan dari backend MRP" : undefined} onClick={() => { setOrderBahanSubmitError(""); setOrderBahanFormOpen((open) => !open); }}>
+                  <button type="button" className={styles.primaryButton} disabled={fpbbMaterialsUnavailable} title={fpbbMaterialsUnavailable ? "Menunggu data bahan dari backend" : undefined} onClick={() => { setOrderBahanSubmitError(""); setOrderBahanFormOpen((open) => !open); }}>
                     {orderBahanFormOpen ? "Tutup Form" : "Buat Order Bahan"}
                   </button>
                 )}
@@ -3163,7 +3285,9 @@ if (!releasedOrder?.linked_batch_number) {
                         <input required value={orderBahanForm.departemen} onChange={(event) => setOrderBahanForm((current) => ({ ...current, departemen: event.target.value }))} />
                       </label>
                       <label className={styles.orderBahanField}>Prioritas
-                        <input required value={orderBahanForm.prioritas} onChange={(event) => setOrderBahanForm((current) => ({ ...current, prioritas: event.target.value }))} placeholder="Contoh: Normal" />
+                        <select required value={orderBahanForm.prioritas} onChange={(event) => setOrderBahanForm((current) => ({ ...current, prioritas: event.target.value }))}>
+                          {FPBB_PRIORITIES.map((priority) => <option key={priority} value={priority}>{priority}</option>)}
+                        </select>
                       </label>
                       <label className={`${styles.orderBahanField} ${styles.orderBahanWide}`}>Alasan Permintaan
                         <textarea required rows={2} value={orderBahanForm.alasan} onChange={(event) => setOrderBahanForm((current) => ({ ...current, alasan: event.target.value }))} placeholder="Jelaskan kebutuhan bahan untuk produksi" />
@@ -3173,25 +3297,28 @@ if (!releasedOrder?.linked_batch_number) {
                       <strong>Rincian Bahan</strong>
                       <button type="button" className={styles.secondaryButton} onClick={() => setOrderBahanForm((current) => ({ ...current, details: [...current.details, { bahan_id: "", jumlah: "", satuan: "kg" }] }))}>Tambah Bahan</button>
                     </div>
-                    {(mrpUsingFallback || selectableMrpItems.length === 0) && <p className={styles.orderBahanError}>Data bahan MRP dari backend belum tersedia. Pembuatan dinonaktifkan agar ID bahan contoh tidak terkirim.</p>}
+                    {fpbbMaterialsUnavailable && <p className={styles.orderBahanError}>Data bahan dari backend belum tersedia. Pembuatan dinonaktifkan agar ID bahan contoh tidak terkirim.</p>}
                     <div className={styles.orderBahanDetailList}>
                       {orderBahanForm.details.map((detail, index) => {
-                        const selectedMaterial = mrpItems.find((material) => material.materialId === detail.bahan_id);
                         return (
                           <div className={styles.orderBahanDetailRow} key={`order-bahan-detail-${index}`}>
                             <label className={styles.orderBahanField}>Bahan
                               <select required value={detail.bahan_id} onChange={(event) => {
-                                const material = mrpItems.find((entry) => entry.materialId === event.target.value);
+                                const material = selectableMrpItems.find((entry) => entry.materialId === event.target.value);
                                 updateOrderBahanDetail(index, { bahan_id: event.target.value, satuan: material?.unit ?? "kg" });
                               }}>
-                                <option value="">Pilih bahan dari MRP</option>
+                                <option value="">Pilih bahan (kode MRP)</option>
                                 {selectableMrpItems.map((material) => <option key={material.materialId} value={material.materialId}>{material.code} · {material.name}</option>)}
                               </select>
                             </label>
                             <label className={styles.orderBahanField}>Jumlah
                               <input type="number" min="0.01" step="any" required value={detail.jumlah} onChange={(event) => updateOrderBahanDetail(index, { jumlah: event.target.value })} placeholder="0" />
                             </label>
-                            <div className={styles.orderBahanUnit}>Satuan<strong>{selectedMaterial?.unit ?? detail.satuan}</strong></div>
+                            <label className={styles.orderBahanField}>Satuan
+                              <select value={detail.satuan} onChange={(event) => updateOrderBahanDetail(index, { satuan: event.target.value })}>
+                                {[...new Set([detail.satuan, ...MATERIAL_UNITS])].filter(Boolean).map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                              </select>
+                            </label>
                             <button type="button" className={styles.dangerButton} disabled={orderBahanForm.details.length === 1} onClick={() => setOrderBahanForm((current) => ({ ...current, details: current.details.filter((_, detailIndex) => detailIndex !== index) }))}>Hapus</button>
                           </div>
                         );
@@ -3200,7 +3327,7 @@ if (!releasedOrder?.linked_batch_number) {
                     {orderBahanSubmitError && <p className={styles.orderBahanError} role="alert">{orderBahanSubmitError}</p>}
                     <div className={styles.drawerActions}>
                       <button type="button" className={styles.secondaryButton} onClick={() => setOrderBahanFormOpen(false)}>Batal</button>
-                      <button type="submit" className={styles.primaryButton} disabled={orderBahanSubmitting || mrpUsingFallback || selectableMrpItems.length === 0}>{orderBahanSubmitting ? "Menyimpan..." : "Kirim Permintaan"}</button>
+                      <button type="submit" className={styles.primaryButton} disabled={orderBahanSubmitting || fpbbMaterialsUnavailable}>{orderBahanSubmitting ? "Menyimpan..." : "Kirim Permintaan"}</button>
                     </div>
                   </div>
                 </form>

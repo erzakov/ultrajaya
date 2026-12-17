@@ -68,7 +68,9 @@ export function PendapatanView({
   );
   const [period, setPeriod] = useState<PeriodOption>("30d");
   const [receivablesDate, setReceivablesDate] =
-    useState<ReceivablesDateOption>("2026-11-16");
+    useState<ReceivablesDateOption>(() =>
+      new Date().toISOString().slice(0, 10),
+    );
 
   // Backend data state
   const [customers, setCustomers] = useState<CustomerRecord[]>([]);
@@ -245,7 +247,9 @@ export function PendapatanView({
       invoices.length > 0 ? liveOpenReceivables : baseDataset.openReceivables,
   };
   const receivablesSnapshot =
-    liveAgingSnapshot ?? RECEIVABLES_SNAPSHOTS[receivablesDate];
+    liveAgingSnapshot ??
+    RECEIVABLES_SNAPSHOTS[receivablesDate] ??
+    RECEIVABLES_SNAPSHOTS["2026-11-16"];
 
   const dynamicFollowUps: FollowUpItem[] = [
     ...orders
@@ -773,19 +777,15 @@ export function PendapatanView({
               <label htmlFor="receivables-date" className={styles.filterLabel}>
                 Per tanggal
               </label>
-              <div className={styles.selectControl}>
-                <select
-                  id="receivables-date"
-                  value={receivablesDate}
-                  onChange={(e) =>
-                    setReceivablesDate(e.target.value as ReceivablesDateOption)
-                  }
-                >
-                  <option value="2026-11-16">16 Nov 2026</option>
-                  <option value="2026-11-30">30 Nov 2026</option>
-                  <option value="2026-10-31">31 Okt 2026</option>
-                </select>
-              </div>
+              <input
+                id="receivables-date"
+                type="date"
+                className={styles.dateInput}
+                value={receivablesDate}
+                onChange={(e) => {
+                  if (e.target.value) setReceivablesDate(e.target.value);
+                }}
+              />
             </div>
 
             <div className={styles.kpiGrid}>
