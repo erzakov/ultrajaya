@@ -15,10 +15,21 @@ import {
 export const PAYROLL_ACCOUNTS = {
   kasBank: { id: 1, code: "1101", name: "Kas/Bank" },
   bebanGaji: { id: 8, code: "5103", name: "Beban Gaji & Tunjangan" },
+  biayaTkl: { id: 6, code: "5101", name: "Biaya Tenaga Kerja Langsung" },
   utangGaji: { id: 10, code: "2102", name: "Utang Gaji" },
   utangPph21: { id: 11, code: "2103", name: "Utang PPh Pasal 21" },
   utangBpjs: { id: 12, code: "2104", name: "Utang Iuran BPJS" },
 } as const;
+
+/**
+ * Gaji operator produksi adalah tenaga kerja langsung (5101) dan masuk ke biaya
+ * produksi; karyawan lain dibebankan ke Beban Gaji & Tunjangan (5103).
+ */
+export function bebanGajiAccountFor(jabatan: string | null | undefined) {
+  return /^\s*operator\b/i.test(jabatan ?? "")
+    ? PAYROLL_ACCOUNTS.biayaTkl
+    : PAYROLL_ACCOUNTS.bebanGaji;
+}
 
 export type BackendPayrollStatus = "Draft_HRD" | "Approved_Finance" | "Paid_Bank";
 
@@ -35,7 +46,7 @@ export interface BackendPayrollRow {
   gaji_bersih: number | string | null;
   status: BackendPayrollStatus;
   tgl_bayar: string | null;
-  karyawan?: { nama_karyawan?: string | null } | null;
+  karyawan?: { nama_karyawan?: string | null; jabatan?: string | null } | null;
   potongan?: Array<{ jenis: string; jumlah: number | string }> | null;
   jurnal_penggajian?: Array<{
     id_jurnal: number;
@@ -140,6 +151,7 @@ export function buildPayPeriods(rows: BackendPayrollRow[]): PayPeriodRecord[] {
     let base = 0;
     let overtime = 0;
     let gross = 0;
+    let grossDirectLabor = 0;
     let pph21 = 0;
     let otherDeductions = 0;
     let net = 0;
@@ -147,6 +159,9 @@ export function buildPayPeriods(rows: BackendPayrollRow[]): PayPeriodRecord[] {
       base += num(r.gaji_pokok) + num(r.total_tunjangan);
       overtime += num(r.upah_lembur);
       gross += num(r.gaji_kotor);
+      if (bebanGajiAccountFor(r.karyawan?.jabatan) === PAYROLL_ACCOUNTS.biayaTkl) {
+        grossDirectLabor += num(r.gaji_kotor);
+      }
       net += num(r.gaji_bersih);
       for (const p of r.potongan ?? []) {
         if (isPph21(p.jenis)) pph21 += num(p.jumlah);
@@ -161,7 +176,8 @@ export function buildPayPeriods(rows: BackendPayrollRow[]): PayPeriodRecord[] {
     // Jurnal akrual (saat disetujui manajer) + jurnal pembayaran (saat dicairkan finance).
     const A = PAYROLL_ACCOUNTS;
     const journalLines: JournalPreviewLine[] = [
-      { accountCode: A.bebanGaji.code, accountName: A.bebanGaji.name, debit: gross, credit: 0 },
+      { accountCode: A.biayaTkl.code, accountName: A.biayaTkl.name, debit: grossDirectLabor, credit: 0 },
+      { accountCode: A.bebanGaji.code, accountName: A.bebanGaji.name, debit: gross - grossDirectLabor, credit: 0 },
       { accountCode: A.utangGaji.code, accountName: A.utangGaji.name, debit: 0, credit: net },
       { accountCode: A.utangPph21.code, accountName: A.utangPph21.name, debit: 0, credit: pph21 },
       { accountCode: A.utangBpjs.code, accountName: A.utangBpjs.name, debit: 0, credit: otherDeductions },
@@ -353,7 +369,9 @@ export async function advancePayPeriod(
       for (const r of periodRows.filter((x) => x.status === "Draft_HRD")) {
         // Backend menyetujui dan memposting jurnal akrual dalam satu transaksi.
         await run(label(r), () =>
-          send(`/api/backend/penggajian/payroll/${r.id_penggajian}/approve`, "PATCH", {}),
+          send(`/api/backend/penggajian/payroll/${r.id_penggajian}/approve`, "PATCH", {
+            akun_beban_gaji_id: bebanGajiAccountFor(r.karyawan?.jabatan).id,
+          }),
         );
       }
       break;
