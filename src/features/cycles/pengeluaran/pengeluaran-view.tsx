@@ -252,7 +252,9 @@ export function PengeluaranView({
             : /stok.*cukup|lengkap/i.test(statusRaw)
               ? "Stok mencukupi"
               : /rfq/i.test(statusRaw) ? "Sudah dibuat RFQ"
-              : /verifik|menunggu/i.test(statusRaw) ? "Menunggu verifikasi" : "Terverifikasi";
+              // "Terverifikasi" juga mengandung kata "verifik": cocokkan dulu yang sudah diverifikasi.
+              : /^terverifikasi$/i.test(statusRaw.trim()) ? "Terverifikasi"
+              : /verifik|menunggu|diajukan|draft/i.test(statusRaw) ? "Menunggu verifikasi" : "Terverifikasi";
           const qty = recordNumber(detail, "jumlah");
           return {
             id: String(recordNumber(raw, "permintaan_id")),

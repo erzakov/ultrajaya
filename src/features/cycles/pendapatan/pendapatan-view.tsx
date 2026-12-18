@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import type { User } from "@/shared/contracts/auth";
+import { can } from "@/lib/auth/permissions";
 import foundationStyles from "@/components/foundation.module.css";
 import {
   PENDAPATAN_TABS,
-  PERIOD_DATASETS,
   RECEIVABLES_SNAPSHOTS,
-  TODAY_TASK_QUEUE,
   formatRupiahCompact,
   formatRupiahFull,
   type CustomerRecord,
@@ -39,6 +38,7 @@ import {
   type RevenueProductOption,
   type RevenueWarehouseOption,
 } from "./pendapatan-api";
+import { buildLivePeriodDataset, buildLiveTaskQueue } from "./live-summary";
 import { AgingBars, OrderStageBarChart, TrendLineChart } from "./trend-chart";
 import {
   CreateOrderDrawer,
@@ -232,26 +232,22 @@ export function PendapatanView({
   const selectedInvoice =
     invoices.find((inv) => inv.id === selectedInvoiceId) ?? null;
 
-  const baseDataset = PERIOD_DATASETS[period];
-  const liveOrderValue = orders.reduce((sum, o) => sum + o.amount, 0);
-  const livePaymentReceived = cashReceipts.reduce(
-    (sum, r) => sum + minorToRupiah(r.totalAmount),
-    0,
-  );
   const liveOpenReceivables = invoices.reduce(
     (sum, inv) => sum + inv.remainingAmount,
     0,
   );
-  const periodDataset: PeriodDataset = {
-    ...baseDataset,
-    orderValue: orders.length > 0 ? liveOrderValue : baseDataset.orderValue,
-    paymentReceived:
-      cashReceipts.length > 0
-        ? livePaymentReceived
-        : baseDataset.paymentReceived,
-    openReceivables:
-      invoices.length > 0 ? liveOpenReceivables : baseDataset.openReceivables,
-  };
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const periodDataset: PeriodDataset = buildLivePeriodDataset(
+    period,
+    todayIso,
+    orders,
+    cashReceipts.map((r) => ({
+      date: r.receiptDate || r.receivedAt,
+      amount: minorToRupiah(r.totalAmount),
+    })),
+    liveOpenReceivables,
+  );
+  const todayTaskQueue = buildLiveTaskQueue(orders, invoices);
   const receivablesSnapshot =
     liveAgingSnapshot ??
     RECEIVABLES_SNAPSHOTS[receivablesDate] ??
@@ -599,7 +595,16 @@ export function PendapatanView({
                     </tr>
                   </thead>
                   <tbody>
-                    {TODAY_TASK_QUEUE.map((row) => (
+                    {todayTaskQueue.length === 0 && (
+                      <tr>
+                        <td colSpan={4}>
+                          {loading
+                            ? "Memuat tugas dari server..."
+                            : "Tidak ada tugas tertunda."}
+                        </td>
+                      </tr>
+                    )}
+                    {todayTaskQueue.map((row) => (
                       <tr key={row.id}>
                         <td>{row.task}</td>
                         <td className={styles.tabular}>{row.reference}</td>
@@ -659,13 +664,15 @@ export function PendapatanView({
                 </select>
               </div>
 
-              <button
-                type="button"
-                className={styles.primaryButton}
-                onClick={() => setCreateOrderOpen(true)}
-              >
-                Buat Sales Order
-              </button>
+              {can(user, "sales_orders:write") && (
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  onClick={() => setCreateOrderOpen(true)}
+                >
+                  Buat Sales Order
+                </button>
+              )}
             </div>
 
             <div className={styles.kpiGrid}>
@@ -727,7 +734,9 @@ export function PendapatanView({
                   {orderFollowUps.length === 0 ? (
                     <li className={styles.followUpItem}>
                       <span className={styles.followUpText}>
-                        Semua pesanan telah diproses.
+                        {loading
+                          ? "Memuat pesanan dari server..."
+                          : "Semua pesanan telah diproses."}
                       </span>
                     </li>
                   ) : (

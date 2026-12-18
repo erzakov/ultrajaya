@@ -163,7 +163,11 @@ export interface BackendSalesOrder {
   creditStatus: string;
   version: number;
   items?: BackendSalesOrderItem[];
-  stockChecks?: Array<{ availabilityResult?: string; checkDatetime?: string }>;
+  stockChecks?: Array<{
+    productId?: number;
+    availabilityResult?: string;
+    checkDatetime?: string;
+  }>;
   discountAuthorization?: { authStatus?: string } | null;
   creditApproval?: { decision?: string; notes?: string | null } | null;
 }
@@ -510,6 +514,26 @@ function approvalsCleared(so: BackendSalesOrder): boolean {
   return !discountPending && !creditPending && so.creditStatus !== "REJECTED";
 }
 
+/**
+ * Hasil cek stok terakhir setiap produk pada SO bernilai AVAILABLE.
+ * Konfirmasi SO di server sudah mereservasi stok, jadi SO CONFIRMED dengan cek
+ * terakhir AVAILABLE siap dibuatkan DO.
+ */
+function latestStockChecksAvailable(so: BackendSalesOrder): boolean {
+  const checks = so.stockChecks ?? [];
+  if (checks.length === 0) return false;
+  const latestByProduct = new Map<string, { at: string; result?: string }>();
+  for (const check of checks) {
+    const key = String(check.productId ?? "");
+    const at = check.checkDatetime ?? "";
+    const prev = latestByProduct.get(key);
+    if (!prev || at >= prev.at) {
+      latestByProduct.set(key, { at, result: check.availabilityResult });
+    }
+  }
+  return [...latestByProduct.values()].every((c) => c.result === "AVAILABLE");
+}
+
 export function mapOrderStatus(so: BackendSalesOrder): OrderStatus {
   switch (so.orderStatus) {
     case "DRAFT":
@@ -517,9 +541,7 @@ export function mapOrderStatus(so: BackendSalesOrder): OrderStatus {
       // SO tanpa persetujuan tertunda tinggal dikonfirmasi gudang bersama cek stok.
       return approvalsCleared(so) ? "Perlu cek stok" : "Menunggu verifikasi";
     case "CONFIRMED":
-      return so.stockChecks && so.stockChecks.length > 0
-        ? "Siap dikirim"
-        : "Perlu cek stok";
+      return latestStockChecksAvailable(so) ? "Siap dikirim" : "Perlu cek stok";
     case "PARTIALLY_DELIVERED":
       return "Siap dikirim";
     case "PROCESSING":
@@ -545,6 +567,7 @@ function actionLabelForStatus(status: OrderStatus): string {
 
 export interface MappedSalesOrder extends SalesOrderItem {
   soId: number;
+  soDate: string;
   version: number;
   backendStatus: string;
   paymentMethod: "TUNAI" | "KREDIT";
@@ -576,6 +599,7 @@ export function mapSalesOrder(so: BackendSalesOrder): MappedSalesOrder {
   return {
     id: String(so.soId),
     soId: so.soId,
+    soDate: so.soDate,
     version: so.version ?? 1,
     backendStatus: so.orderStatus,
     paymentMethod,

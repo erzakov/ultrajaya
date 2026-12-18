@@ -1092,6 +1092,26 @@ async function submitOrderBahan(event: FormEvent<HTMLFormElement>) {
     return;
   }
 
+  if (!orderBahanForm.no_perintah_produksi.trim()) {
+    setOrderBahanSubmitError("Pilih order produksi yang membutuhkan bahan ini.");
+    return;
+  }
+
+  if (orderBahanForm.tanggal_dibutuhkan < localDateValue()) {
+    setOrderBahanSubmitError("Tanggal dibutuhkan tidak boleh sebelum hari ini.");
+    return;
+  }
+
+  if (new Set(details.map((detail) => detail.bahan_id)).size !== details.length) {
+    setOrderBahanSubmitError("Bahan yang sama tidak boleh diisi di dua baris.");
+    return;
+  }
+
+  if (details.some((detail) => detail.jumlah > 1_000_000)) {
+    setOrderBahanSubmitError("Jumlah bahan per baris maksimal 1.000.000.");
+    return;
+  }
+
   setOrderBahanSubmitting(true);
 
   try {
@@ -1104,8 +1124,6 @@ async function submitOrderBahan(event: FormEvent<HTMLFormElement>) {
       prioritas: orderBahanForm.prioritas,
       details,
     };
-
-    console.log("CREATE FPBB PAYLOAD:", payload);
 
     const response = await fetch(
       "/api/backend/produksi/order-bahan",
@@ -3276,10 +3294,15 @@ if (!releasedOrder?.linked_batch_number) {
                   <div className={styles.orderBahanFormCard}>
                     <div className={styles.orderBahanFormGrid}>
                       <label className={styles.orderBahanField}>Tanggal Dibutuhkan
-                        <input type="date" required value={orderBahanForm.tanggal_dibutuhkan} onChange={(event) => setOrderBahanForm((current) => ({ ...current, tanggal_dibutuhkan: event.target.value }))} />
+                        <input type="date" required min={localDateValue()} value={orderBahanForm.tanggal_dibutuhkan} onChange={(event) => setOrderBahanForm((current) => ({ ...current, tanggal_dibutuhkan: event.target.value }))} />
                       </label>
                       <label className={styles.orderBahanField}>No. Perintah Produksi
-                        <input required value={orderBahanForm.no_perintah_produksi} onChange={(event) => setOrderBahanForm((current) => ({ ...current, no_perintah_produksi: event.target.value }))} placeholder="Contoh: PRD-2612-001" />
+                        <select required value={orderBahanForm.no_perintah_produksi} onChange={(event) => setOrderBahanForm((current) => ({ ...current, no_perintah_produksi: event.target.value }))}>
+                          <option value="">Pilih order produksi</option>
+                          {orders
+                            .filter((order) => order.status === "Kekurangan bahan" || order.status === "Menunggu bahan (FPBB)")
+                            .map((order) => <option key={order.id} value={order.id}>{order.number} · {order.productName} ({order.status})</option>)}
+                        </select>
                       </label>
                       <label className={styles.orderBahanField}>Departemen
                         <input required value={orderBahanForm.departemen} onChange={(event) => setOrderBahanForm((current) => ({ ...current, departemen: event.target.value }))} />
@@ -3312,7 +3335,7 @@ if (!releasedOrder?.linked_batch_number) {
                               </select>
                             </label>
                             <label className={styles.orderBahanField}>Jumlah
-                              <input type="number" min="0.01" step="any" required value={detail.jumlah} onChange={(event) => updateOrderBahanDetail(index, { jumlah: event.target.value })} placeholder="0" />
+                              <input type="number" min="0.01" max="1000000" step="any" required value={detail.jumlah} onChange={(event) => updateOrderBahanDetail(index, { jumlah: event.target.value })} placeholder="0" />
                             </label>
                             <label className={styles.orderBahanField}>Satuan
                               <select value={detail.satuan} onChange={(event) => updateOrderBahanDetail(index, { satuan: event.target.value })}>

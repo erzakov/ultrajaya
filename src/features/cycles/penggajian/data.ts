@@ -371,10 +371,10 @@ export const PAYROLL_PERIOD_OPTIONS: readonly {
   key: PayrollPeriodKey;
   label: string;
 }[] = [
+  { key: "2026-12", label: "Desember 2026" },
   { key: "2026-11", label: "November 2026" },
   { key: "2026-10", label: "Oktober 2026" },
   { key: "2026-09", label: "September 2026" },
-  { key: "2026-12", label: "Desember 2026 (Draf)" },
 ];
 
 export const PAYROLL_TREND_SERIES: readonly PayrollTrendPoint[] = [
