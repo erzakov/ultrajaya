@@ -8,10 +8,7 @@ import foundationStyles from "@/components/foundation.module.css";
 import {
   INITIAL_KPI_EVALUATIONS,
   PAYROLL_PERIOD_OPTIONS,
-  PAYROLL_TASK_QUEUE,
-  PAYROLL_TREND_SERIES,
   PENGGAJIAN_TABS,
-  SUMMARY_FOLLOW_UPS,
   actionLabelForPayPeriodStage,
   calculateKpiIncentiveAmount,
   canExecutePayPeriodAction,
@@ -34,6 +31,7 @@ import {
   type PayrollPeriodKey,
   type PenggajianTab,
 } from "./data";
+import { buildLiveFollowUps, buildLiveTrendSeries } from "./live-summary";
 import {
   AttendanceOvertimeBreakdown,
   EmployeeReadinessSummary,
@@ -259,6 +257,21 @@ export function PenggajianView({
     attendanceRecords.find((a) => a.id === selectedAttendanceId) ?? null;
   const selectedKpi =
     kpiEvaluations.find((k) => k.id === selectedKpiId) ?? null;
+  const pendingCalculationByPeriod = new Map(
+    payPeriods.map((p) => [
+      p.periodKey,
+      employeesPendingCalculation(p.periodKey, payrollRows, absensiRows).length,
+    ]),
+  );
+  const liveTrendSeries = buildLiveTrendSeries(
+    payPeriods.filter((p) => p.employeeCount > 0),
+  );
+  const { followUps: liveFollowUps, tasks: liveTasks } = buildLiveFollowUps({
+    periods: payPeriods,
+    employees,
+    attendance: attendanceRecords,
+    pendingCalculationByPeriod,
+  });
   const drawerPeriod =
     payPeriods.find((p) => p.id === actionDrawerPeriodId) ?? null;
 
@@ -709,7 +722,7 @@ export function PenggajianView({
                   </div>
                 </div>
                 <NetPayTrendChart
-                  series={PAYROLL_TREND_SERIES}
+                  series={liveTrendSeries}
                   selectedPeriodKey={selectedPeriodKey}
                   activePeriod={activeSummaryPeriod}
                   canViewAmounts={canSeeAmounts}
@@ -721,7 +734,16 @@ export function PenggajianView({
                   <h2 className={styles.cardTitle}>Perlu Ditindaklanjuti</h2>
                 </div>
                 <ul className={styles.followUpList}>
-                  {SUMMARY_FOLLOW_UPS.map((item) => (
+                  {liveFollowUps.length === 0 && (
+                    <li className={styles.followUpItem}>
+                      <span className={styles.followUpText}>
+                        {payrollLoading
+                          ? "Memuat data penggajian..."
+                          : "Tidak ada tindak lanjut tertunda."}
+                      </span>
+                    </li>
+                  )}
+                  {liveFollowUps.map((item) => (
                     <li className={styles.followUpItem} key={item.id}>
                       <div className={styles.followUpMain}>
                         <span className={styles.followUpText}>
@@ -765,7 +787,16 @@ export function PenggajianView({
                     </tr>
                   </thead>
                   <tbody>
-                    {PAYROLL_TASK_QUEUE.map((row) => (
+                    {liveTasks.length === 0 && (
+                      <tr>
+                        <td colSpan={5}>
+                          {payrollLoading
+                            ? "Memuat tugas penggajian..."
+                            : "Tidak ada tugas tertunda."}
+                        </td>
+                      </tr>
+                    )}
+                    {liveTasks.map((row) => (
                       <tr key={row.id}>
                         <td>
                           <div style={{ fontWeight: 600 }}>{row.task}</div>
@@ -1191,13 +1222,22 @@ export function PenggajianView({
                       const actionLabel = actionLabelForPayPeriodStage(
                         period.stage,
                       );
+                      const pendingCount = employeesPendingCalculation(
+                        period.periodKey,
+                        payrollRows,
+                        absensiRows,
+                      ).length;
+                      const canCalculatePending =
+                        pendingCount > 0 &&
+                        canExecutePayPeriodAction(user, "Perlu Perhitungan");
                       const canAct =
-                        actionLabel !== null &&
-                        canExecutePayPeriodAction(
-                          user,
-                          period.stage,
-                          period.createdByUserId,
-                        );
+                        (actionLabel !== null &&
+                          canExecutePayPeriodAction(
+                            user,
+                            period.stage,
+                            period.createdByUserId,
+                          )) ||
+                        canCalculatePending;
                       const isSelected = period.id === activeDetailPeriod.id;
 
                       return (
@@ -1244,7 +1284,8 @@ export function PenggajianView({
                                   setActionDrawerPeriodId(period.id);
                                 }}
                               >
-                                {actionLabel}
+                                {actionLabel ??
+                                  `Hitung gaji ${pendingCount} karyawan baru`}
                               </button>
                             ) : (
                               <span className={styles.mutedDash}>—</span>
@@ -1292,6 +1333,23 @@ export function PenggajianView({
                         }
                       >
                         {actionLabelForPayPeriodStage(activeDetailPeriod.stage)}
+                      </button>
+                    )}
+                  {!actionLabelForPayPeriodStage(activeDetailPeriod.stage) &&
+                    canExecutePayPeriodAction(user, "Perlu Perhitungan") &&
+                    employeesPendingCalculation(
+                      activeDetailPeriod.periodKey,
+                      payrollRows,
+                      absensiRows,
+                    ).length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.primaryButton}
+                        onClick={() =>
+                          setActionDrawerPeriodId(activeDetailPeriod.id)
+                        }
+                      >
+                        Hitung Gaji Karyawan Baru
                       </button>
                     )}
                 </div>

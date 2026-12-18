@@ -252,7 +252,9 @@ export function PengeluaranView({
             : /stok.*cukup|lengkap/i.test(statusRaw)
               ? "Stok mencukupi"
               : /rfq/i.test(statusRaw) ? "Sudah dibuat RFQ"
-              : /verifik|menunggu/i.test(statusRaw) ? "Menunggu verifikasi" : "Terverifikasi";
+              // "Terverifikasi" juga mengandung kata "verifik": cocokkan dulu yang sudah diverifikasi.
+              : /^terverifikasi$/i.test(statusRaw.trim()) ? "Terverifikasi"
+              : /verifik|menunggu|diajukan|draft/i.test(statusRaw) ? "Menunggu verifikasi" : "Terverifikasi";
           const qty = recordNumber(detail, "jumlah");
           return {
             id: String(recordNumber(raw, "permintaan_id")),
@@ -959,7 +961,6 @@ export function PengeluaranView({
       <header className={foundationStyles.banner}>
         <h1>{activeTabMeta.bannerTitle}</h1>
       </header>
-      {dataLoading ? <p role="status">Memuat data pengeluaran dari Supabase…</p> : null}
       {dataError ? <p role="alert">Data pengeluaran gagal dimuat: {dataError}</p> : null}
 
       <div
@@ -1001,8 +1002,14 @@ export function PengeluaranView({
         aria-labelledby={`pengeluaran-tab-${activeTab}`}
         className={styles.page}
       >
+        {/* Selama data pertama dimuat, jangan tampilkan angka Rp0 yang menyesatkan. */}
+        {dataLoading && requests.length === 0 && invoices.length === 0 && (
+          <div className={styles.card} role="status" aria-busy="true">
+            <p>Memuat ringkasan, pembelian, penerimaan, dan utang dari server. Mohon tunggu…</p>
+          </div>
+        )}
         {/* ================= 1. RINGKASAN ================= */}
-        {activeTab === "ringkasan" && (
+        {!(dataLoading && requests.length === 0 && invoices.length === 0) && activeTab === "ringkasan" && (
           <>
 
             <div className={styles.kpiGrid}>
@@ -1156,7 +1163,7 @@ export function PengeluaranView({
         )}
 
         {/* ================= 2. PEMBELIAN ================= */}
-        {activeTab === "pembelian" && (
+        {!(dataLoading && requests.length === 0 && invoices.length === 0) && activeTab === "pembelian" && (
           <>
             <div className={styles.docSelectorBar}>
               <div
@@ -1663,7 +1670,7 @@ export function PengeluaranView({
         )}
 
         {/* ================= 3. PENERIMAAN ================= */}
-        {activeTab === "penerimaan" && (
+        {!(dataLoading && requests.length === 0 && invoices.length === 0) && activeTab === "penerimaan" && (
           <>
             <div className={styles.toolbar}>
               <label className={styles.searchBox}>
@@ -1844,7 +1851,7 @@ export function PengeluaranView({
         )}
 
         {/* ================= 4. UTANG & PEMBAYARAN ================= */}
-        {activeTab === "utang" && (
+        {!(dataLoading && requests.length === 0 && invoices.length === 0) && activeTab === "utang" && (
           <>
             <div className={styles.filterBar}>
               <label htmlFor="payables-date" className={styles.filterLabel}>

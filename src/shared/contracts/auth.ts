@@ -32,6 +32,8 @@ export interface User {
    * `tax:read` (Manager Finance). Boleh melihat semua laporan, jurnal & pajak.
    */
   finance?: boolean;
+  /** Pegawai Keuangan: boleh melihat laporan & jurnal semua siklus (posting tetap per siklus). */
+  financeReader?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
