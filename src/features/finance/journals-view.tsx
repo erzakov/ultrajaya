@@ -74,14 +74,22 @@ async function readApiData<T>(response: Response): Promise<T> {
   return result.data;
 }
 
+/** Siklus yang jurnal Draft-nya diposting lewat endpoint siklus masing-masing. */
+const POST_ENDPOINTS: Partial<Record<string, (id: number) => string>> = {
+  pengeluaran: (id) => `/api/backend/siklus-pengeluaran/akuntansi/jurnal/${id}/posting`,
+};
+
 export function JournalsView({
   cycle,
   sources,
   documentTitle,
+  postableCycles = [],
 }: {
   cycle?: CycleKey;
   sources?: readonly string[];
   documentTitle?: string;
+  /** Siklus tempat pengguna boleh memposting jurnal Draft (Finance Staff siklus tsb). */
+  postableCycles?: readonly string[];
 }) {
   const [rows, setRows] = useState<JournalRow[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -94,6 +102,7 @@ export function JournalsView({
   const [tanggal, setTanggal] = useState("");
   const [deskripsi, setDeskripsi] = useState("");
   const [details, setDetails] = useState<JournalLine[]>([]);
+  const [postingId, setPostingId] = useState<number | null>(null);
 
   const loadRows = useCallback(async () => {
     const response = await fetch("/api/backend/finance/journals", {
@@ -122,6 +131,28 @@ export function JournalsView({
       active = false;
     };
   }, []);
+
+  async function handlePost(row: JournalRow) {
+    const endpoint = POST_ENDPOINTS[row.siklus];
+    if (!endpoint) return;
+    setPostingId(row.jurnal_id);
+    setError(null);
+    try {
+      const response = await fetch(endpoint(row.jurnal_id), {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const result = (await response.json().catch(() => ({}))) as ApiResponse<unknown>;
+      if (!response.ok || result.success === false) {
+        throw new Error(result.message || "Gagal memposting jurnal.");
+      }
+      await loadRows();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Gagal memposting jurnal.");
+    } finally {
+      setPostingId(null);
+    }
+  }
 
   async function handleReload() {
     setRefreshing(true);
@@ -439,7 +470,29 @@ export function JournalsView({
                   </span>
                 </td>
                 <td>
-                  {row.can_edit && !row.legacy_payroll ? (
+                  {row.status === "Draft" &&
+                  postableCycles.includes(row.siklus) &&
+                  POST_ENDPOINTS[row.siklus] ? (
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className={styles.primaryButton}
+                        disabled={postingId !== null}
+                        onClick={() => void handlePost(row)}
+                      >
+                        {postingId === row.jurnal_id ? "Memposting..." : "Posting"}
+                      </button>
+                      {row.can_edit && !row.legacy_payroll && (
+                        <button
+                          type="button"
+                          className={styles.secondaryButton}
+                          onClick={() => void startEdit(row.jurnal_id)}
+                        >
+                          Edit Draft
+                        </button>
+                      )}
+                    </div>
+                  ) : row.can_edit && !row.legacy_payroll ? (
                     <button
                       type="button"
                       className={styles.secondaryButton}
