@@ -760,6 +760,17 @@ function formatApiDate(value?: string): string | undefined {
 }
 
 
+/** Batch lama menyimpan reject hanya di catatan QC ("Jumlah reject: N"). */
+function rejectFromQcNotes(raw: unknown): number | null {
+  const rows = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  for (const row of [...rows].reverse()) {
+    const note = readString(nestedRecord(row), "hasil");
+    const match = note?.match(/Jumlah reject:\s*(\d+)/i);
+    if (match) return Number(match[1]);
+  }
+  return null;
+}
+
 export function mapProductionOrderFromApi(
   raw: unknown,
 ): ProductionOrderRecord | null {
@@ -1757,7 +1768,8 @@ export function mapProductionBatchFromApi(
     actualQty: actualQuantity,
 
     rejectQty:
-      readNumber(item, "reject_qty", "reject_quantity") ??
+      readNumber(item, "jumlah_reject", "reject_qty", "reject_quantity") ??
+      rejectFromQcNotes(item.pemeriksaan_qc) ??
       fallback?.rejectQty ??
       0,
 
@@ -1787,8 +1799,16 @@ export function mapProductionBatchFromApi(
       fallback?.asrsLocation ??
       "-",
 
+    // Jumlah tersimpan dari penyimpanan_gudang; semua baris dijumlahkan bila ada lebih dari satu.
     storedQty:
-      fallback?.storedQty ?? 0,
+      (Array.isArray(storageRaw)
+        ? storageRaw.reduce<number>(
+            (sum, row) => sum + (readNumber(nestedRecord(row), "jumlah_tersimpan") ?? 0),
+            0,
+          )
+        : readNumber(storage, "jumlah_tersimpan")) ||
+      fallback?.storedQty ||
+      0,
 
     fgReceiptRef: fallback?.fgReceiptRef,
 

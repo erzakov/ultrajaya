@@ -13,9 +13,6 @@ import type { User } from "@/shared/contracts/auth";
 import { can } from "@/lib/auth/permissions";
 import foundationStyles from "@/components/foundation.module.css";
 import {
-  INITIAL_BATCHES,
-  INITIAL_MRP_SUMMARY,
-  INITIAL_PRODUCTION_ORDERS,
   PRODUCT_CATALOG,
   PRODUKSI_TABS,
   computeBatchTotalCost,
@@ -636,7 +633,7 @@ export function ProduksiView({
     useState<ProductFilterOption>("ALL");
 
   // Shared domain records across all 4 tabs
-  const [orders, setOrders] = useState<ProductionOrderRecord[]>(() => [...INITIAL_PRODUCTION_ORDERS]);
+  const [orders, setOrders] = useState<ProductionOrderRecord[]>([]);
   const [ordersUsingFallback, setOrdersUsingFallback] = useState(true);
   useEffect(() => {
     let cancelled = false;
@@ -839,7 +836,7 @@ useEffect(() => {
 ]);
 
 
-  const [mrpItems, setMrpItems] = useState<MrpRequirementItem[]>(() => [...INITIAL_MRP_SUMMARY]);
+  const [mrpItems, setMrpItems] = useState<MrpRequirementItem[]>([]);
   const [mrpUsingFallback, setMrpUsingFallback] = useState(true);
   useEffect(() => {
     let cancelled = false;
@@ -878,7 +875,7 @@ useEffect(() => {
     };
   }, []);
 
-  const [batches, setBatches] = useState<ProductionBatchRecord[]>(() => [...INITIAL_BATCHES]);
+  const [batches, setBatches] = useState<ProductionBatchRecord[]>([]);
   const [batchesUsingFallback, setBatchesUsingFallback] = useState(true);
   useEffect(() => {
     let cancelled = false;
@@ -920,7 +917,6 @@ const mappedBatches = result.data
       batch !== null,
   );
 
-console.log("Hasil mapping Batch Produksi:", mappedBatches);
 
         if (!cancelled) {
           setBatches(mappedBatches);

@@ -70,6 +70,17 @@ function DrawerShell({
   );
 }
 
+/** Jabatan baku per departemen agar data karyawan seragam. */
+const JABATAN_BY_DEPARTEMEN: Record<string, readonly string[]> = {
+  Keuangan: ["Staf Akuntansi", "Staf Keuangan", "Kasir", "Manajer Keuangan"],
+  "SDM & Penggajian": ["Staf HR", "Staf Payroll", "Manajer SDM"],
+  Produksi: ["Operator Proses UHT", "Operator Pengemasan", "Supervisor Produksi", "Staf PPIC", "Manajer Produksi"],
+  "Quality Control": ["Analis QC", "Supervisor QC"],
+  "Operasional & Gudang": ["Staf Gudang", "Operator Forklift", "Supervisor Gudang"],
+  Penjualan: ["Staf Penjualan", "Supervisor Penjualan", "Manajer Penjualan"],
+  "Teknologi Informasi": ["Staf TI", "Manajer TI"],
+};
+
 export function TaskStatusPill({ status }: { status: TaskQueueStatus }) {
   const cls =
     status === "Perlu ditinjau" || status === "Menunggu persetujuan"
@@ -195,6 +206,26 @@ export function CreateEmployeeDrawer({
       setError("Masukkan jabatan karyawan.");
       return;
     }
+    if (!/^[A-Za-z .,'-]{3,}$/.test(name.trim())) {
+      setError("Nama hanya boleh huruf, minimal 3 karakter.");
+      return;
+    }
+    if (!/^\d{8,20}$/.test(bankAccountNumber.trim())) {
+      setError("Nomor rekening wajib diisi, 8–20 digit angka.");
+      return;
+    }
+    if (npwpNumber.trim() && !/^\d{15,16}$/.test(npwpNumber.replaceAll(/[.\-\s]/g, ""))) {
+      setError("NPWP harus 15 atau 16 digit angka.");
+      return;
+    }
+    if (!/^\d{13}$/.test(bpjsKesehatanNumber.trim())) {
+      setError("Nomor BPJS Kesehatan wajib diisi, 13 digit angka.");
+      return;
+    }
+    if (!/^\d{11}$/.test(bpjsKetenagakerjaanNumber.trim())) {
+      setError("Nomor BPJS Ketenagakerjaan wajib diisi, 11 digit angka.");
+      return;
+    }
     const baseSalary = Number(baseSalaryInput.replaceAll(/[^0-9]/g, ""));
     const fixedAllowance = Number(
       fixedAllowanceInput.replaceAll(/[^0-9]/g, ""),
@@ -266,7 +297,10 @@ export function CreateEmployeeDrawer({
               Departemen
               <select
                 value={department}
-                onChange={(e) => setDepartment(e.target.value)}
+                onChange={(e) => {
+                  setDepartment(e.target.value);
+                  setRoleTitle(JABATAN_BY_DEPARTEMEN[e.target.value]?.[0] ?? "");
+                }}
                 disabled={!canManage}
               >
                 {DEPARTEMEN_OPTIONS.map((d) => (
@@ -293,13 +327,18 @@ export function CreateEmployeeDrawer({
           </div>
           <label>
             Jabatan
-            <input
-              type="text"
+            <select
               value={roleTitle}
               onChange={(e) => setRoleTitle(e.target.value)}
               disabled={!canManage}
               required
-            />
+            >
+              {(JABATAN_BY_DEPARTEMEN[department] ?? []).map((title) => (
+                <option key={title} value={title}>
+                  {title}
+                </option>
+              ))}
+            </select>
           </label>
           <div className={styles.metaGrid}>
             <label>
