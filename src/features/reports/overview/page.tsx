@@ -399,6 +399,12 @@ export function ReportsPage({
                     cycle={visibleCycle}
                     sources={selectedDocument.journalSources}
                     documentTitle={selectedDocument.title}
+                    postableCycles={
+                      user.role === "FINANCE_STAFF" &&
+                      canViewCycle(user, "pengeluaran")
+                        ? ["pengeluaran"]
+                        : []
+                    }
                   />
                 ) : (
                   <section className={productionStyles.card}>
