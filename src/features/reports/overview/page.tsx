@@ -7,6 +7,7 @@ import { canViewCycle } from "@/lib/auth/permissions";
 import { CYCLES, type CycleKey } from "@/shared/cycles";
 import { JournalsView } from "@/features/finance/journals-view";
 import { FinancialStatementsView } from "@/features/finance/financial-statements-view";
+import { PeriodClosingPanel } from "@/features/finance/period-closing-panel";
 import {
   ProductionJournalPanel,
   type ProductionReportDocumentKey,
@@ -367,7 +368,15 @@ export function ReportsPage({
             </div>
 
             {showStatements ? (
-              <FinancialStatementsView />
+              <FinancialStatementsView
+                extra={
+                  <PeriodClosingPanel
+                    canClose={
+                      user.role === "MANAGER_APPROVER" && user.finance === true
+                    }
+                  />
+                }
+              />
             ) : (
             <>
             <div
