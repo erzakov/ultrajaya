@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Printer, RefreshCw } from "lucide-react";
 import styles from "../cycles/penggajian/penggajian.module.css";
+import { BankReconciliationPanel } from "./bank-reconciliation-panel";
 
 type AccountAmount = {
   akun_id: number | null;
@@ -75,13 +76,14 @@ export type FinancialStatements = {
 };
 
 type PeriodMode = "all" | "month" | "custom";
-type StatementTab = "trial" | "income" | "balance" | "cash";
+type StatementTab = "trial" | "income" | "balance" | "cash" | "bank";
 
 const TABS: Array<{ key: StatementTab; label: string }> = [
   { key: "trial", label: "Neraca Saldo" },
   { key: "income", label: "Laba Rugi" },
   { key: "balance", label: "Neraca" },
   { key: "cash", label: "Arus Kas" },
+  { key: "bank", label: "Rekonsiliasi Bank" },
 ];
 
 const AKTIVITAS_LABEL = {
@@ -204,7 +206,17 @@ function SummaryRow({ label, value, strong }: { label: string; value: number; st
   );
 }
 
-export function FinancialStatementsView({ extra }: { extra?: ReactNode }) {
+export function FinancialStatementsView({
+  extra,
+  canWriteReconciliation = false,
+  canFinalizeReconciliation = false,
+}: {
+  extra?: ReactNode;
+  /** Finance Staff: membuat sesi, mencocokkan, dan mencatat penyesuaian bank. */
+  canWriteReconciliation?: boolean;
+  /** Manager Finance: memfinalisasi rekonsiliasi. */
+  canFinalizeReconciliation?: boolean;
+}) {
   const [periodMode, setPeriodMode] = useState<PeriodMode>("month");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
@@ -427,6 +439,13 @@ export function FinancialStatementsView({ extra }: { extra?: ReactNode }) {
           {tab === "income" && <IncomeStatement data={data} />}
           {tab === "balance" && <BalanceSheet data={data} />}
           {tab === "cash" && <CashFlow data={data} />}
+          {tab === "bank" && (
+            <BankReconciliationPanel
+              canWrite={canWriteReconciliation}
+              canFinalize={canFinalizeReconciliation}
+              onLedgerChanged={() => void handleReload()}
+            />
+          )}
         </div>
       ) : null}
 

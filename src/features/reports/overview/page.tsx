@@ -369,6 +369,10 @@ export function ReportsPage({
 
             {showStatements ? (
               <FinancialStatementsView
+                canWriteReconciliation={user.role === "FINANCE_STAFF"}
+                canFinalizeReconciliation={
+                  user.role === "MANAGER_APPROVER" && user.finance === true
+                }
                 extra={
                   <PeriodClosingPanel
                     canClose={
