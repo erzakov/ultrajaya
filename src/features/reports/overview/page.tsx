@@ -6,6 +6,7 @@ import type { User } from "@/shared/contracts/auth";
 import { canViewCycle } from "@/lib/auth/permissions";
 import { CYCLES, type CycleKey } from "@/shared/cycles";
 import { JournalsView } from "@/features/finance/journals-view";
+import { FinancialStatementsView } from "@/features/finance/financial-statements-view";
 import {
   ProductionJournalPanel,
   type ProductionReportDocumentKey,
@@ -254,6 +255,10 @@ export function ReportsPage({
   const initialMode: ViewMode = initialView === "jurnal" ? "jurnal" : "laporan";
   const [activeCycle, setActiveCycle] = useState<CycleKey>(initialCycle);
   const [viewMode, setViewMode] = useState<ViewMode>(initialMode);
+  // Laporan keuangan bersifat perusahaan (lintas siklus), hanya untuk Finance.
+  const [showStatements, setShowStatements] = useState(
+    isFinance && initialView === "keuangan",
+  );
   const [activeDocument, setActiveDocument] = useState(
     DOCUMENTS[initialCycle][initialMode].find((d) => d.key === initialDocument)
       ?.key ?? DOCUMENTS[initialCycle][initialMode][0].key,
@@ -276,6 +281,7 @@ export function ReportsPage({
   }
 
   function selectViewMode(mode: ViewMode) {
+    setShowStatements(false);
     setViewMode(mode);
     if (visibleCycle) {
       setActiveDocument(DOCUMENTS[visibleCycle][mode][0].key);
@@ -334,7 +340,7 @@ export function ReportsPage({
                 <button
                   type="button"
                   className={productionStyles.subViewButton}
-                  aria-pressed={viewMode === "laporan"}
+                  aria-pressed={!showStatements && viewMode === "laporan"}
                   onClick={() => selectViewMode("laporan")}
                 >
                   Laporan
@@ -342,14 +348,28 @@ export function ReportsPage({
                 <button
                   type="button"
                   className={productionStyles.subViewButton}
-                  aria-pressed={viewMode === "jurnal"}
+                  aria-pressed={!showStatements && viewMode === "jurnal"}
                   onClick={() => selectViewMode("jurnal")}
                 >
                   Jurnal
                 </button>
+                {isFinance && (
+                  <button
+                    type="button"
+                    className={productionStyles.subViewButton}
+                    aria-pressed={showStatements}
+                    onClick={() => setShowStatements(true)}
+                  >
+                    Laporan Keuangan
+                  </button>
+                )}
               </div>
             </div>
 
+            {showStatements ? (
+              <FinancialStatementsView />
+            ) : (
+            <>
             <div
               className={styles.reportTabs}
               role="tablist"
@@ -432,6 +452,8 @@ export function ReportsPage({
                   </section>
                 )}
               </div>
+            )}
+            </>
             )}
           </div>
         </>
